@@ -1,0 +1,6 @@
+{
+  "name": "FoodCraft",
+  "description": "Local SQLite-driven multi-user recipe database, granular sharing studio, bulk archive importer, and lifestyle recipe remixer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

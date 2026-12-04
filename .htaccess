@@ -1,0 +1,21 @@
+# ============================================================================
+# FoodCraft — Apache / QNAP Web Server Security & PHP Header Rules
+# ============================================================================
+# 1. Pass Authorization: Bearer headers through to PHP (api.php) on Apache/CGI.
+# 2. Block direct web browser access to local environment files, database
+#    config files, and SQLite databases.
+# ============================================================================
+
+<IfModule mod_setenvif.c>
+  SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+</IfModule>
+
+<FilesMatch "^(\.env(\..+)?|env\.txt|foodcraft\.config(\..+)?\.php|.*\.db(-wal|-shm)?|.*\.sql(\.gz)?)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>

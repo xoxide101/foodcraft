@@ -367,27 +367,70 @@
 .cr-b:hover{background:#e8eefc;border-color:#b9c9f0}.cr-i{font-size:22px;line-height:26px}.cr-k{color:#888;font-size:10px}.cr-side{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:6px;padding:0 6px}
 .cr-rail{position:fixed;z-index:2147483000;right:4px;top:120px;display:flex;flex-direction:column;gap:2px;background:#fbfbfd;border:1px solid #999;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.2);padding:4px}
 .cr-rail button{width:34px;height:32px;border:0;border-radius:5px;background:none;font-size:18px;cursor:pointer;color:#222}.cr-rail button:hover{background:#e8eefc}.cr-rail hr{border:0;border-top:1px solid #ddd;margin:2px 3px}
-.cr-rail .cr-star{font-size:15px;color:#a07800}`;
+.cr-rail .cr-star{font-size:15px;color:#a07800}
+.cr-dock{right:auto;border:0;border-radius:0;box-shadow:none;background:#1f1f1f;color:#eee;padding:2px 4px 0;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;z-index:2147482990}
+.cr-dock .cr-b{min-width:54px;padding:2px 3px}.cr-dock .cr-b:hover{background:#3a3a3a;border-color:#555}.cr-dock .cr-i{font-size:18px;line-height:20px}
+.cr-dock .cr-name{color:#aaa;font-size:10px;padding:1px 0 0;white-space:nowrap}.cr-dock .cr-g{border-right-color:#444;justify-content:space-between}.cr-dock .cr-side{font-size:11px;color:#ccc}`;
     document.head.appendChild(st);
   }
-  function ribbon() {
-    if (menu) return closeMenu();
-    css(); ribbonCss(); menu = el('div', 'cr-rib');
+  function fill(panel, dark) {
     const side = el('div', 'cr-side'); side.append(window.CraftTrace.badge());
     const pin = el('label'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = localStorage.getItem(PIN_KEY) === '1';
-    cb.onchange = () => { localStorage.setItem(PIN_KEY, cb.checked ? '1' : '0'); drawRail(); }; pin.append(cb, ' Pin as a side toolbar'); pin.title = 'Keep the Craft functions as a small toolbar at the right (names on hover)';
-    side.append(pin); menu.append(side);
+    cb.onchange = () => { localStorage.setItem(PIN_KEY, cb.checked ? '1' : '0'); drawRail(); }; pin.append(cb, dark ? ' Side toolbar' : ' Pin as a side toolbar'); pin.title = 'Keep the Craft functions as a small toolbar at the right (names on hover)';
+    side.append(pin); panel.append(side);
     GROUPS.forEach(([name, from, items]) => {
       const g = el('div', 'cr-g'), row = el('div', 'cr-btns');
       items.forEach((it) => {
         const b = el('button', 'cr-b'); b.type = 'button'; b.title = it[1] + (it[2] ? ' (' + it[2] + ')' : '') + '\n' + it[3] + '\nFrom: ' + from;
-        b.append(el('span', 'cr-i', it[0]), el('span', null, it[1])); if (it[2]) b.append(el('span', 'cr-k', it[2]));
+        b.append(el('span', 'cr-i', it[0]), el('span', null, it[1])); if (it[2] && !dark) b.append(el('span', 'cr-k', it[2]));
         b.onclick = () => run(it, from.split(' · ')[0]); row.append(b);
       });
-      g.append(row, el('div', 'cr-name', name + ' · ' + from)); menu.append(g);
+      g.append(row, el('div', 'cr-name', name + ' · ' + from)); panel.append(g);
     });
+  }
+  function ribbon() {
+    if (menu) return closeMenu();
+    css(); ribbonCss(); menu = el('div', 'cr-rib'); fill(menu);
     document.body.append(menu);
   }
+
+  // ---- a real "Craft" tab in the app's own ribbon (WordCraft): the tab is made with tools.customizeRibbon, and while it is
+  // the active tab our own Craft buttons are laid over its body (the app's ribbon is drawn on a canvas, so we cover it).
+  const TAB = 'Craft', BODY_TOP = 51, BODY_H = 69;      // ribbon body below the canvas top, in the app's points
+  let dock = null, tabBusy = false;
+  async function makeTab(h) {
+    const u = await h.uiInspect(); const tabs = (u.ui && u.ui.ribbon && u.ui.ribbon.tabs) || [];
+    if (tabs.some((t) => t.name === TAB)) return;
+    const ex = (p) => h.execute('tools.customizeRibbon', p);
+    await ex({ newTab: { name: TAB, after: 'Home' } });
+    const plan = [['Words · LibraryCraft', ['review.spelling', 'review.thesaurus', 'edit.findReplace']], ['Pictures · ClipArtCraft', ['insert.picture']],
+      ['Symbols', ['insert.symbol', 'para.defineBullet']], ['Borders · PressCraft', ['design.pageBorders']]];
+    for (const [i, [g, cmds]] of plan.entries()) {
+      if (i) await ex({ newGroup: { tab: TAB, name: g } }); else await ex({ rename: { tab: TAB, group: 'New Group', to: g } });
+      for (const c of cmds) await ex({ add: { tab: TAB, group: g, command: c } });
+    }
+    trace('Craft', 'added the Craft tab to the ribbon');
+  }
+  async function watchTab() {
+    const h = host(); if (!h || typeof h.uiInspect !== 'function' || tabBusy) return;
+    tabBusy = true;
+    try {
+      const u = await h.uiInspect(), ui = u.ui || {};
+      const on = ui.tab === TAB && !ui.ribbonCollapsed && !ui.backstage && !u.dialog;
+      const c = document.querySelector('canvas'); const r = c && c.getBoundingClientRect();
+      if (!on || !r) { if (dock) { dock.remove(); dock = null; } return; }
+      const s = u.scale || 1;
+      if (!dock) { css(); ribbonCss(); dock = el('div', 'cr-rib cr-dock'); fill(dock, true); document.body.append(dock); trace('Craft', 'Craft tab open'); }
+      const right = rail ? Math.min(r.right, rail.getBoundingClientRect().left - 4) : r.right;
+      Object.assign(dock.style, { left: r.left + 'px', width: (right - r.left) + 'px', top: (r.top + BODY_TOP * s) + 'px', height: (BODY_H * s) + 'px' });
+    } catch (e) { /* app busy */ } finally { tabBusy = false; }
+  }
+  let tabMade = false;
+  setInterval(() => {
+    const h = host(); if (!h || typeof h.uiInspect !== 'function') return;
+    if (!tabMade) { tabMade = true; makeTab(h).catch((e) => { tabMade = false; trace('Craft', 'Craft tab: ' + e.message, true); }); }
+    watchTab();
+  }, 350);
   function drawRail() {
     if (rail) { rail.remove(); rail = null; }
     if (localStorage.getItem(PIN_KEY) !== '1' || !host()) return;

@@ -1,0 +1,132 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --fc-canvas: #F3F3F3;
+  --fc-chrome: #ECECEF;
+  --fc-surface: #FFFFFF;
+  --fc-subtle: #F6F6F8;
+  --fc-hover: #E9E9EE;
+  --fc-border: #DCDCE2;
+  --fc-border-strong: #C6C6CE;
+  --fc-ink: #18181B;
+  --fc-muted: #55555E;
+  --fc-faint: #84848F;
+  --fc-accent: #1E4D3B;
+  --fc-accent-hover: #163B2D;
+  --fc-accent-text: #1E4D3B;
+  --fc-accent-soft: rgba(30, 77, 59, 0.1);
+  --fc-danger: #B91C1C;
+  --fc-danger-soft: #FEF2F2;
+  --fc-success: #15803D;
+  --fc-warning: #B45309;
+  color-scheme: light;
+}
+
+.dark {
+  --fc-canvas: #191A1D;
+  --fc-chrome: #202226;
+  --fc-surface: #25272C;
+  --fc-subtle: #2D3036;
+  --fc-hover: #353941;
+  --fc-border: #373B43;
+  --fc-border-strong: #4A4F5A;
+  --fc-ink: #F2F3F5;
+  --fc-muted: #A3A8B4;
+  --fc-faint: #757B88;
+  --fc-accent: #256B50;
+  --fc-accent-hover: #2E8061;
+  --fc-accent-text: #6EE7B7;
+  --fc-accent-soft: rgba(110, 231, 183, 0.14);
+  --fc-danger: #F87171;
+  --fc-danger-soft: rgba(248, 113, 113, 0.14);
+  --fc-success: #4ADE80;
+  --fc-warning: #FBBF24;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: var(--fc-canvas);
+  --color-chrome: var(--fc-chrome);
+  --color-surface: var(--fc-surface);
+  --color-subtle: var(--fc-subtle);
+  --color-hover: var(--fc-hover);
+  --color-edge: var(--fc-border);
+  --color-edge-strong: var(--fc-border-strong);
+  --color-ink: var(--fc-ink);
+  --color-muted: var(--fc-muted);
+  --color-faint: var(--fc-faint);
+  --color-accent: var(--fc-accent);
+  --color-accent-hover: var(--fc-accent-hover);
+  --color-accent-text: var(--fc-accent-text);
+  --color-accent-soft: var(--fc-accent-soft);
+  --color-danger: var(--fc-danger);
+  --color-danger-soft: var(--fc-danger-soft);
+  --color-success: var(--fc-success);
+  --color-warning: var(--fc-warning);
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--fc-canvas);
+    color: var(--fc-ink);
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  h1,
+  h2,
+  .font-editorial {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Subtle Windows 11 Fluent thin scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--fc-border-strong) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--fc-border-strong);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--fc-faint);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
