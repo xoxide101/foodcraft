@@ -648,6 +648,20 @@ export function mountFoodCraftApp(rootEl, options = {}) {
     render();
   }
 
+  // Open a page (the same steps the old side menu took); the Craft ribbon calls this too.
+  function goTab(id, sub) {
+    state.activeTab = id;
+    if (sub) state.storageSubTab = sub;
+    if (id === 'debug' && !state.debugData) loadDebug();
+    if (id === 'collections') loadCollections().then(render);
+    if (id === 'taxonomy' && !state.taxonomyData) loadTaxonomy();
+    if (id === 'storage') {
+      if (!state.deployEnv) loadDeployEnv();
+      if ((state.storageSubTab === 'stats' || state.storageSubTab === 'turbo') && !state.dbStats) loadDbStats();
+    }
+    render();
+  }
+
   function toggleTheme() {
     state.theme = state.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.classList.toggle('dark', state.theme === 'dark');
@@ -1625,17 +1639,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
           type: 'button',
           className: 'fca-nav-item' + (state.activeTab === item.id ? ' active' : ''),
           title: item.label + ' — ' + item.cap,
-          onClick: () => {
-            state.activeTab = item.id;
-            if (item.id === 'debug' && !state.debugData) loadDebug();
-            if (item.id === 'collections') loadCollections().then(render);
-            if (item.id === 'taxonomy' && !state.taxonomyData) loadTaxonomy();
-            if (item.id === 'storage') {
-              if (!state.deployEnv) loadDeployEnv();
-              if ((state.storageSubTab === 'stats' || state.storageSubTab === 'turbo') && !state.dbStats) loadDbStats();
-            }
-            render();
-          },
+          onClick: () => goTab(item.id),
         }, [
           el('span', { className: 'fca-nav-icon', text: item.icon }),
           exp
@@ -6028,10 +6032,12 @@ export function mountFoodCraftApp(rootEl, options = {}) {
       mainView = renderDebugView();
     }
 
-    const shell = el('div', { className: 'fca-shell' }, [
-      renderTopBar(),
+    // In the Craft suite the title bar, ribbon and status bar (js/foodcraft-shell.js) replace the old top bar and side menu.
+    const craftLook = !!window.FoodCraftShell;
+    const shell = el('div', { className: 'fca-shell' + (craftLook ? ' fca-craft' : '') }, [
+      craftLook ? null : renderTopBar(),
       el('div', { className: 'fca-body' }, [
-        renderSidebar(),
+        craftLook ? null : renderSidebar(),
         el('div', { className: 'fca-main-wrap' }, [
           renderClaimStrip(),
           el('main', { className: 'fca-main' }, mainView),
@@ -6072,7 +6078,17 @@ export function mountFoodCraftApp(rootEl, options = {}) {
         }
       }
     }
+    try { window.dispatchEvent(new CustomEvent('foodcraft-render')); } catch {}
   }
+
+  // What the Craft shell (and scripts or agents) can reach: the app's state and its own steps.
+  window.FoodCraftApp = {
+    state, render, goTab, toggleTheme, showToast, refreshAll, loadRecipes, loadDbStats,
+    openAuthModal, signOut,
+    addRecipe: () => { state.addRecipeModal = true; render(); },
+    setView: (m) => { state.viewMode = m; render(); },
+  };
+  try { window.dispatchEvent(new CustomEvent('foodcraft-ready')); } catch {}
 
   render();
   detectWebGpu().then((info) => { state.webGpuInfo = info; render(); });

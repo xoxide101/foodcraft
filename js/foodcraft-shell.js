@@ -1,0 +1,141 @@
+/* FoodCraft in the Craft suite: the shared title bar, ribbon and status bar (the same parts as the other Craft apps),
+   in place of FoodCraft's own top bar and side menu. FoodCraft itself (foodcraft-app.js) draws the page below;
+   this file only drives it through window.FoodCraftApp. Everything here runs in the browser. */
+(function () {
+  'use strict';
+  window.FoodCraftShell = !!(window.CraftRibbon && window.CraftTitlebar);         // foodcraft-app.js leaves out its own top bar and side menu when this is set
+  const KEY = 'foodcraft';
+  const $ = (s) => document.querySelector(s);
+  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+  const LOGO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16v2a7 7 0 0 1-7 7h-2a7 7 0 0 1-7-7Z" fill="currentColor" fill-opacity=".25"/><path d="M2 11h20M9 4c0 1.5 1 1.5 1 3M13 4c0 1.5 1 1.5 1 3"/></svg>';
+  const I = Object.assign({}, window.CraftIcons || {}, {
+    book: '<path d="M4 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4Z" class="fill"/><path d="M20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7Z"/>',
+    plus: '<circle cx="12" cy="12" r="9" class="fill"/><path d="M12 8v8M8 12h8"/>',
+    sparkle: '<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" class="fill"/><path d="M19 3v4M17 5h4"/>',
+    bulb: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z" class="fill"/>',
+    shelf: '<path d="M4 4h16v16H4Z"/><path d="M4 10h16M4 15h16"/><rect x="6" y="6" width="3" height="4" class="fill"/><rect x="11" y="11.5" width="4" height="3.5" class="fill"/>',
+    tag: '<path d="M3 12V4h8l10 10-8 8Z" class="fill"/><circle cx="7.5" cy="8" r="1.5"/>',
+    cards: '<rect x="3" y="4" width="8" height="7" rx="1.5" class="fill"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="3" y="13" width="8" height="7" rx="1.5"/><rect x="13" y="13" width="8" height="7" rx="1.5" class="fill"/>',
+    split: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 4v16"/><path d="M5 8h3M5 12h3M5 16h3" /><rect x="12" y="7" width="7" height="10" rx="1" class="fill"/>',
+    chart: '<path d="M4 20h16"/><rect x="5" y="11" width="3" height="7" class="fill"/><rect x="10.5" y="6" width="3" height="12" class="fill"/><rect x="16" y="13" width="3" height="5"/>',
+    bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7Z" class="fill"/>',
+    pulse: '<path d="M3 12h4l2-5 4 10 2-5h6"/>',
+    key: '<circle cx="8" cy="15" r="4" class="fill"/><path d="m11 12 9-9M16 7l3 3M14 9l2 2"/>',
+    sun: '<circle cx="12" cy="12" r="4" class="fill"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  });
+
+  const PAGES = { explorer: 'Recipes', remix: 'Change a recipe', ideas: 'What can I make?', collections: 'Collections',
+    taxonomy: 'Categories & tags', storage: 'Import & database', setup: 'Setup & AI', debug: 'Health & logs' };
+
+  const A = () => window.FoodCraftApp;
+  const S = () => (A() ? A().state : {});
+  const isOwner = () => !!(S().user && S().user.role === 'owner');
+  const go = (id, sub) => { if (A()) A().goTab(id, sub); };
+  const view = (m) => { if (A()) { if (S().activeTab !== 'explorer') A().goTab('explorer'); A().setView(m); } };
+  const findBox = () => { go('explorer'); setTimeout(() => { const i = document.getElementById('fca-search-input'); if (i) { i.focus(); i.select(); } }, 30); };
+  const Bt = (label, icon, run, o = {}) => ({ label, icon, run, ...o });
+
+  // FoodCraft's own colours feed the shared parts, so the ribbon follows its light and dark.
+  const css = mk('style'); css.id = 'foodcraft-shell-css';
+  css.textContent = `
+    :root{--panel:var(--fc-chrome,#efece4);--panel-2:var(--fc-subtle,#f1ede4);--line:var(--fc-edge,#dfd8ca);--fg:var(--fc-ink,#1c1917);--muted:var(--fc-muted,#5e584f);--accent:var(--fc-accent,#1f6f54);--accent-ink:#fff}
+    html.fc-shell,html.fc-shell body{height:100%;overflow:hidden}
+    html.fc-shell body{display:flex;flex-direction:column}
+    #fc-top{flex:0 0 auto}
+    html.fc-shell #root{flex:1 1 auto;min-height:0;overflow:hidden}
+    html.fc-shell .fca-shell{height:100%}
+    footer.statusbar.fc-status{flex:0 0 auto;display:flex;align-items:center;gap:14px;padding:3px 12px;min-height:24px;font:12px/1.3 "Segoe UI",system-ui,sans-serif;background:var(--fc-chrome,#efece4);color:var(--fc-muted,#5e584f);border-top:1px solid var(--fc-edge,#dfd8ca);white-space:nowrap}
+    footer.statusbar.fc-status .grow{flex:1}
+    footer.statusbar.fc-status button{font:inherit;color:inherit;background:none;border:0;padding:1px 6px;border-radius:4px;cursor:pointer}
+    footer.statusbar.fc-status button:hover{background:var(--fc-hover,#e8e2d5)}
+    footer.statusbar.fc-status .ok{color:var(--fc-accent-text,#1b654c)}
+    @media print{#fc-top,footer.statusbar.fc-status{display:none!important}}`;
+  document.head.append(css);
+
+  let ribbon = null, tb = null, status = null, built = false;
+
+  function themeBtn() {
+    const b = mk('button', 'theme-btn'); b.type = 'button';
+    const set = () => { const dark = document.documentElement.classList.contains('dark'); b.textContent = dark ? '☀' : '☾'; b.title = dark ? 'Light' : 'Dark'; };
+    b.onclick = () => { if (A()) A().toggleTheme(); set(); };
+    set(); return b;
+  }
+
+  function buildStatus() {
+    status = mk('footer', 'statusbar fc-status'); status.setAttribute('role', 'status');
+    document.body.append(status);
+    drawStatus();
+  }
+  function drawStatus() {
+    if (!status || !A()) return;
+    const s = S(), st = s.storageStatus;
+    const seen = st ? Number(st.accessibleRecipes || 0) : Number(s.total || 0);
+    const all = st ? Number(st.totalRecipes || 0) : seen;
+    status.textContent = '';
+    status.append(mk('span', null, PAGES[s.activeTab] || 'FoodCraft'));
+    status.append(mk('span', null, seen.toLocaleString() + ' recipes' + (all > seen ? ' you can see (' + all.toLocaleString() + ' on the server)' : '')));
+    status.append(mk('span', null, s.user ? 'Signed in: ' + (s.user.displayName || s.user.username) : 'Guest'));
+    status.append(mk('span', 'grow'));
+    const db = mk('button', st ? 'ok' : null, st ? '● MariaDB · ' + (st.dbDatabase || 'foodcraft') : '○ Database…');
+    db.title = st ? 'Recipe database on ' + st.dbHost + ':' + st.dbPort + ' (open the statistics)' : 'Connecting to the recipe database';
+    db.onclick = () => { if (isOwner()) go('storage', 'stats'); };
+    status.append(db);
+    const turbo = s.turboStatus ? Number(s.turboStatus.droppedIndexCount || 0) : 0;
+    if (turbo > 0) { const t = mk('button', null, '⚡ Turbo: ' + turbo + ' indexes waiting'); t.onclick = () => go('storage', 'turbo'); status.append(t); }
+  }
+
+  function build() {
+    if (built || !window.CraftRibbon || !window.CraftTitlebar) return;
+    built = true;
+    document.documentElement.classList.add('fc-shell');
+    const top = mk('div'); top.id = 'fc-top';
+    document.body.prepend(top);
+
+    ribbon = window.CraftRibbon({ mount: top, storageKey: KEY, tabs: [
+      { id: 'home', label: 'Home', hue: '#1f6f54', groups: [
+        ['Recipes', [Bt('All recipes', I.book, () => go('explorer'), { big: true, title: 'Browse and search every recipe you can see' }),
+                     Bt('New recipe', I.plus, () => A() && A().addRecipe(), { big: true, title: 'Write your own recipe', disabled: () => !S().user })]],
+        ['Find', [Bt('Search', I.search, findBox, { big: true, key: 'Ctrl+F', title: 'Search titles, ingredients and tags' })]],
+        ['View', [{ col: [
+          Bt('Cards', I.cards, () => view('cards'), { pressed: () => S().activeTab === 'explorer' && S().viewMode === 'cards' }),
+          Bt('Preview', I.split, () => view('preview'), { pressed: () => S().activeTab === 'explorer' && S().viewMode === 'preview' }),
+          Bt('List', I.list, () => view('list'), { pressed: () => S().activeTab === 'explorer' && S().viewMode === 'list' }) ] }]],
+        ['Keep', [Bt('Collections', I.folder, () => go('collections'), { big: true, title: 'Your cookbooks and lists, and who may see them' })]],
+      ] },
+      { id: 'cook', label: 'Cook', hue: '#c2410c', groups: [
+        ['Ideas', [Bt('What can I make?', I.bulb, () => go('ideas'), { big: true, title: 'Meal ideas from what you have and how you eat' })]],
+        ['Change', [Bt('Change a recipe', I.sparkle, () => go('remix'), { big: true, title: 'Adapt a recipe to a diet, or mix two recipes' })]],
+      ] },
+      { id: 'manage', label: 'Manage', hue: '#6d28d9', show: isOwner, groups: [
+        ['Sort', [Bt('Categories & tags', I.tag, () => go('taxonomy'), { big: true })]],
+        ['Database', [{ col: [Bt('Import recipes', I.import, () => go('storage', 'import')), Bt('Statistics', I.chart, () => go('storage', 'stats')), Bt('Turbo & indexes', I.bolt, () => go('storage', 'turbo'))] },
+                      { col: [Bt('Record test', I.check, () => go('storage', 'testing')), Bt('Tidy & sort', I.clear, () => go('storage', 'cleanup')), Bt('Config & scripts', I.code, () => go('storage', 'deploy'))] }]],
+        ['Setup', [Bt('Setup & AI', I.gear, () => go('setup'), { big: true, title: 'Owner, people and the local AI (browser first, then your own llama.cpp or Ollama)' }),
+                   Bt('Health & logs', I.pulse, () => go('debug'), { big: true })]],
+        ['People', [Bt('Older accounts', I.key, () => A() && A().openAuthModal('login'), { big: true, title: 'FoodCraft’s own sign-in from before the Craft account' })]],
+      ] },
+    ] });
+
+    tb = window.CraftTitlebar({ appName: 'FoodCraft', storageKey: KEY, colors: ['#1f6f54', '#14513c'], mount: top, logo: LOGO, ribbon,
+      toast: (m) => A() && A().showToast(m),
+      menus: () => [
+        ['File', [{ label: 'New recipe…', run: () => A() && A().addRecipe() }, { label: 'Import recipes…', run: () => go('storage', 'import') }]],
+        ['View', [{ label: 'Cards', run: () => view('cards') }, { label: 'Preview', run: () => view('preview') }, { label: 'List', run: () => view('list') }, { label: 'Light or dark', run: () => A() && A().toggleTheme() }]],
+        ['Go', Object.entries(PAGES).filter(([id]) => isOwner() || ['explorer', 'remix', 'ideas', 'collections'].includes(id)).map(([id, label]) => ({ label, run: () => go(id) }))],
+      ],
+      quick: [{ icon: 'search', title: 'Search recipes', run: findBox }],
+      getTitle: () => PAGES[S().activeTab] || 'FoodCraft',
+      getStatus: () => ({ text: S().loading ? 'Connecting…' : '' }),
+      getInfo: () => [],
+      rightEls: [themeBtn(), window.CraftAccount && CraftAccount.button ? CraftAccount.button() : null].filter(Boolean) });
+    top.prepend(tb.el); top.append(ribbon.el);
+    buildStatus();
+    document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f' && S().activeTab === 'explorer') { e.preventDefault(); findBox(); } });
+    if (A()) A().render();
+  }
+
+  window.addEventListener('foodcraft-ready', build);
+  window.addEventListener('foodcraft-render', () => { if (!built) build(); drawStatus(); if (ribbon) ribbon.refresh(); });
+  if (A()) build();
+})();

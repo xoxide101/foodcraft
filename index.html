@@ -386,7 +386,7 @@
             link.setAttribute('data-fc-app-css', '1');
             document.head.appendChild(link);
           }
-          return import('./foodcraft-app.js?v=20261204a').then(function (mod) {
+          return import('./foodcraft-app.js?v=20261204b').then(function (mod) {
             if (!mod || typeof mod.mountFoodCraftApp !== 'function') {
               throw new Error('foodcraft-app.js loaded without mountFoodCraftApp export.');
             }
@@ -1618,14 +1618,13 @@
         }
       })();
     </script>
-  <!-- Craft bar -->
-<script src="js/craft-crypto.js?v=c55144d097"></script>
-<script src="js/craft-account.js?v=c55144d097"></script>
-<script src="js/craft-rail.js?v=c55144d097"></script>
-<script src="js/craft-edge.js?v=c55144d097"></script>
-<script src="js/craft-files.js?v=c55144d097"></script>
-<script src="js/craft-words.js?v=c55144d097"></script>
-<script src="js/craft-inserts.js?v=c55144d097"></script>
-<script src="js/craft-host-bar.js?v=c55144d097" data-app="foodcraft" data-name="FoodCraft" data-canvas="" data-mode="page"></script>
+  <!-- Craft shell: the shared title bar, ribbon, apps bar and Craft login (FoodCraft is a native Craft app) -->
+<script src="js/craft-crypto.js?v=20261204b"></script>
+<script src="js/craft-account.js?v=20261204b"></script>
+<script src="js/craft-rail.js?v=20261204b"></script>
+<script src="js/craft-edge.js?v=20261204b"></script>
+<script src="js/craft-words.js?v=20261204b"></script>
+<script src="js/craft-titlebar.js?v=20261204b"></script>
+<script src="js/foodcraft-shell.js?v=20261204b"></script>
 </body>
 </html>
