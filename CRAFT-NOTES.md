@@ -1,6 +1,6 @@
 # FoodCraft in the Craft apps
 
-FoodCraft is ArtCraft's open-source app (github.com/storytold/foodcraft), hosted here as its web build. One thing is added
+FoodCraft is the user's own app (MIT, xoxide101): a self-hosted recipe archive (RecipeNLG, about 2.2 million recipes) with Remix Studio and Lifestyle Ideas. On .8 it runs as the zero-build PHP version (foodcraft-app.js + api.php + MariaDB); the React/Node version (src/, server.ts) is its other build. One thing is added
 round it, and nothing inside FoodCraft is changed: the Craft bar along the top (Log in / Log out, Open from My files, Save to
 My files, Save to this computer) and the apps bar at the left.
 
