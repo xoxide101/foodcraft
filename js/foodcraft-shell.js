@@ -22,6 +22,7 @@
     bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7Z" class="fill"/>',
     pulse: '<path d="M3 12h4l2-5 4 10 2-5h6"/>',
     key: '<circle cx="8" cy="15" r="4" class="fill"/><path d="m11 12 9-9M16 7l3 3M14 9l2 2"/>',
+    leaf: '<path d="M5 19C5 10 10 5 20 4c-1 10-6 15-15 15Z" class="fill"/><path d="M5 19 13 11"/>',
     sun: '<circle cx="12" cy="12" r="4" class="fill"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   });
 
@@ -105,7 +106,9 @@
       ] },
       { id: 'cook', label: 'Cook', hue: '#c2410c', groups: [
         ['Ideas', [Bt('What can I make?', I.bulb, () => go('ideas'), { big: true, title: 'Meal ideas from what you have and how you eat' })]],
-        ['Change', [Bt('Change a recipe', I.sparkle, () => go('remix'), { big: true, title: 'Adapt a recipe to a diet, or mix two recipes' })]],
+        ['Diet', [Bt('Make it fit', I.leaf, () => window.FoodCraftDiet && FoodCraftDiet.open(S().selectedRecipe), { big: true, title: 'Make the open recipe vegan, vegetarian, gluten-free… (rules in the browser, no AI needed)' }),
+                  Bt('My diet', I.person, () => window.FoodCraftDiet && FoodCraftDiet.open(S().selectedRecipe || (S().recipes || [])[0]), { big: true, title: 'Choose how you eat: every recipe card then shows if it fits' })]],
+        ['Change', [Bt('Change a recipe', I.sparkle, () => go('remix'), { big: true, title: 'Adapt a recipe with the AI, or mix two recipes' })]],
       ] },
       { id: 'manage', label: 'Manage', hue: '#6d28d9', show: isOwner, groups: [
         ['Sort', [Bt('Categories & tags', I.tag, () => go('taxonomy'), { big: true })]],

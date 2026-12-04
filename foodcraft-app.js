@@ -1974,7 +1974,10 @@ export function mountFoodCraftApp(rootEl, options = {}) {
       el('div', null, [
         el('div', { className: 'fca-card-top' }, [
           el('span', { className: 'fca-card-cat', text: catLine }),
-          el('span', { className: 'fca-card-time', text: totalMin + 'm' }),
+          el('span', { style: 'display:inline-flex;gap:6px;align-items:center;' }, [
+            window.FoodCraftDiet ? window.FoodCraftDiet.badge(r) : null,   // fits your diet? (js/foodcraft-diet.js)
+            el('span', { className: 'fca-card-time', text: totalMin + 'm' }),
+          ]),
         ]),
         el('h3', { className: 'fca-card-title', text: r.title }),
         el('div', { className: 'fca-card-meta', text: ings.length + ' ing · ' + (r.servings || 4) + ' srv · ' + (r.cuisine || 'Global') }),
@@ -2023,9 +2026,14 @@ export function mountFoodCraftApp(rootEl, options = {}) {
             text: totalMin + 'm total (prep ' + r.prepMinutes + 'm, cook ' + r.cookMinutes + 'm) · ' + r.servings + ' srv · @' + r.ownerUsername + (r.checksum ? ' · CRC ' + r.checksum.slice(0, 10) : ''),
           }),
         ]),
-        isModal
-          ? el('button', { type: 'button', className: 'fca-btn', text: 'Close', onClick: () => { state.selectedRecipe = null; render(); } })
-          : null,
+        el('div', { className: 'fca-row', style: 'gap:6px;' }, [
+          window.FoodCraftDiet
+            ? el('button', { type: 'button', className: 'fca-btn fca-btn-primary', text: '⇄ Make it fit', title: 'Check this recipe against a diet (vegan, vegetarian, gluten-free…) and make your own version', onClick: () => window.FoodCraftDiet.open(r) })
+            : null,
+          isModal
+            ? el('button', { type: 'button', className: 'fca-btn', text: 'Close', onClick: () => { state.selectedRecipe = null; render(); } })
+            : null,
+        ]),
       ]),
       r.description ? el('p', { style: 'margin:10px 0 0;color:var(--fc-muted);', text: r.description }) : null,
       (r.lifestyleTags || []).length
@@ -6084,7 +6092,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
   // What the Craft shell (and scripts or agents) can reach: the app's state and its own steps.
   window.FoodCraftApp = {
     state, render, goTab, toggleTheme, showToast, refreshAll, loadRecipes, loadDbStats,
-    openAuthModal, signOut,
+    openAuthModal, signOut, api: apiRequest,
     addRecipe: () => { state.addRecipeModal = true; render(); },
     setView: (m) => { state.viewMode = m; render(); },
   };
