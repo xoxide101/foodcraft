@@ -1,0 +1,10 @@
+{
+ "name": "FoodCraft",
+ "icon": "🍳",
+ "about": "Recipes and cooking",
+ "details": "A local-first, multi-user recipe archive and remixing studio on your own hardware: from the browser alone up to the QNAP or Proxmox server.",
+ "group": "Your account and everyday",
+ "order": 65,
+ "entry": "index.html",
+ "status": "alpha"
+}

@@ -1,0 +1,1622 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FoodCraft — Local SQL Recipe Archive &amp; Lifestyle Remix Studio</title>
+    <meta
+      name="description"
+      content="Local SQLite-driven multi-user recipe database, granular sharing studio, bulk archive importer, and lifestyle recipe remixer."
+    />
+    <meta property="og:title" content="FoodCraft — Local SQL Recipe Archive &amp; Lifestyle Remix Studio" />
+    <meta
+      property="og:description"
+      content="Local SQLite-driven multi-user recipe database, granular sharing studio, bulk archive importer, and lifestyle recipe remixer."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('foodcraft_theme');
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (saved === 'dark' || (!saved && prefersDark)) {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-canvas text-ink antialiased selection:bg-accent/20 selection:text-accent-text">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+
+    <!--
+      Direct-Folder (file://) & Static Web Server (Apache/Nginx/QNAP Web) Zero-Blank-Screen Fallback.
+      Never runs when Vite / Node.js / Docker mounts React normally (window.__FOODCRAFT_MOUNTED__ === true).
+      When index.html is opened directly from disk or a static web server that cannot compile .tsx,
+      this boots a self-contained Browser-Local Recipe Vault (IndexedDB) + Server/Docker/MySQL Configurator.
+    -->
+    <script>
+      (function () {
+        var bootedFallback = false;
+
+        function shouldBootFallback() {
+          if (window.__FOODCRAFT_MOUNTED__ || bootedFallback) return false;
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount > 0) return false;
+          return true;
+        }
+
+        function el(tag, props, children) {
+          var node = document.createElement(tag);
+          if (props) {
+            Object.keys(props).forEach(function (k) {
+              var v = props[k];
+              if (k === 'className') node.className = v;
+              else if (k === 'text') node.textContent = v;
+              else if (k === 'value') node.value = v;
+              else if (k.indexOf('on') === 0 && typeof v === 'function') {
+                node.addEventListener(k.slice(2).toLowerCase(), v);
+              } else if (v !== undefined && v !== null) {
+                node.setAttribute(k, String(v));
+              }
+            });
+          }
+          if (children) {
+            (Array.isArray(children) ? children : [children]).forEach(function (c) {
+              if (c === null || c === undefined || c === false) return;
+              if (typeof c === 'string' || typeof c === 'number') {
+                node.appendChild(document.createTextNode(String(c)));
+              } else {
+                node.appendChild(c);
+              }
+            });
+          }
+          return node;
+        }
+
+        function injectStyles() {
+          if (document.getElementById('foodcraft-fallback-css')) return;
+          var css = [
+            ':root{--fc-bg:#f7f5f0;--fc-card:#ffffff;--fc-subtle:#f0ece3;--fc-border:#ddd6c7;--fc-ink:#1c1917;--fc-muted:#57534e;--fc-accent:#1f6f54;--fc-accent-hover:#185842;--fc-warn-bg:#fef3c7;--fc-warn-border:#f59e0b;--fc-warn-ink:#78350f;--fc-ok-bg:#ecfdf5;--fc-ok-border:#34d399;--fc-ok-ink:#065f46;}',
+            'html.dark{--fc-bg:#141413;--fc-card:#1d1d1b;--fc-subtle:#262623;--fc-border:#363530;--fc-ink:#f5f2eb;--fc-muted:#a8a29e;--fc-accent:#34a07a;--fc-accent-hover:#2b8666;--fc-warn-bg:#2f2410;--fc-warn-border:#b45309;--fc-warn-ink:#fde68a;--fc-ok-bg:#0d291f;--fc-ok-border:#1f6f54;--fc-ok-ink:#a7f3d0;}',
+            '*{box-sizing:border-box;} body{margin:0;background:var(--fc-bg);color:var(--fc-ink);font-family:"Plus Jakarta Sans",system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.5;}',
+            '.fc-wrap{max-width:1120px;margin:0 auto;padding:24px 18px 64px;}',
+            '.fc-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:18px;border-bottom:1px solid var(--fc-border);}',
+            '.fc-brand{display:flex;align-items:center;gap:10px;flex-wrap:wrap;} .fc-title{font-family:"Fraunces",Georgia,serif;font-size:24px;font-weight:600;margin:0;}',
+            '.fc-badge{font-family:"JetBrains Mono",monospace;font-size:11px;padding:4px 8px;border-radius:6px;background:var(--fc-subtle);border:1px solid var(--fc-border);color:var(--fc-muted);}',
+            '.fc-badge-ok{background:var(--fc-ok-bg);border-color:var(--fc-ok-border);color:var(--fc-ok-ink);}',
+            '.fc-tabs{display:flex;flex-wrap:wrap;gap:6px;background:var(--fc-subtle);padding:4px;border-radius:10px;border:1px solid var(--fc-border);}',
+            '.fc-tab{border:0;background:transparent;color:var(--fc-muted);padding:7px 14px;border-radius:7px;font-size:13px;font-weight:600;cursor:pointer;}',
+            '.fc-tab.active{background:var(--fc-card);color:var(--fc-ink);box-shadow:0 1px 2px rgba(0,0,0,.08);}',
+            '.fc-banner{margin-top:16px;padding:14px 16px;border-radius:10px;border:1px solid var(--fc-warn-border);background:var(--fc-warn-bg);color:var(--fc-warn-ink);font-size:13px;}',
+            '.fc-banner-ok{margin-top:16px;padding:14px 16px;border-radius:10px;border:1px solid var(--fc-ok-border);background:var(--fc-ok-bg);color:var(--fc-ok-ink);font-size:13px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;}',
+            '.fc-card{margin-top:16px;background:var(--fc-card);border:1px solid var(--fc-border);border-radius:12px;padding:18px;}',
+            '.fc-card-ok{border-color:var(--fc-ok-border);background:var(--fc-ok-bg);color:var(--fc-ok-ink);}',
+            '.fc-card h2{margin:0 0 6px;font-size:16px;font-weight:700;} .fc-muted{color:var(--fc-muted);font-size:13px;margin:0;}',
+            '.fc-step-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;}',
+            '.fc-step-tag{font-family:"JetBrains Mono",monospace;font-size:11px;padding:3px 8px;border-radius:6px;border:1px solid var(--fc-border);background:var(--fc-subtle);color:var(--fc-muted);}',
+            '.fc-step-tag.done{background:var(--fc-ok-bg);border-color:var(--fc-ok-border);color:var(--fc-ok-ink);}',
+            '.fc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-top:12px;}',
+            '.fc-field label{display:block;font-size:11px;font-weight:600;color:var(--fc-muted);margin-bottom:4px;}',
+            '.fc-input,.fc-select,.fc-textarea{width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--fc-border);background:var(--fc-subtle);color:var(--fc-ink);font-family:inherit;font-size:13px;}',
+            '.fc-mono{font-family:"JetBrains Mono",monospace;}',
+            '.fc-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:8px;border:1px solid var(--fc-border);background:var(--fc-subtle);color:var(--fc-ink);font-size:12px;font-weight:600;cursor:pointer;text-decoration:none;}',
+            '.fc-btn:hover{border-color:var(--fc-accent);} .fc-btn-primary{background:var(--fc-accent);border-color:var(--fc-accent);color:#fff;} .fc-btn-primary:hover{background:var(--fc-accent-hover);}',
+            '.fc-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;}',
+            '.fc-pre{margin:12px 0 0;padding:14px;border-radius:8px;border:1px solid var(--fc-border);background:var(--fc-subtle);color:var(--fc-ink);font-family:"JetBrains Mono",monospace;font-size:12px;overflow:auto;max-height:300px;white-space:pre;}',
+            '.fc-path-box{margin-top:10px;padding:10px 12px;border-radius:8px;border:1px solid var(--fc-border);background:var(--fc-subtle);font-family:"JetBrains Mono",monospace;font-size:12px;word-break:break-all;overflow-wrap:anywhere;}',
+            '.fc-recipes{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px;margin-top:14px;}',
+            '.fc-recipe{background:var(--fc-subtle);border:1px solid var(--fc-border);border-radius:10px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-width:0;}',
+            '.fc-recipe h3{margin:0;font-size:15px;font-weight:700;} .fc-recipe p{margin:4px 0 0;font-size:12px;color:var(--fc-muted);}',
+            '.fc-meta{font-family:"JetBrains Mono",monospace;font-size:11px;color:var(--fc-muted);word-break:break-all;overflow-wrap:anywhere;}',
+            '.fc-status-ok{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--fc-ok-bg);border:1px solid var(--fc-ok-border);color:var(--fc-ok-ink);font-size:12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;}',
+            '.fc-status-err{margin-top:10px;padding:10px 12px;border-radius:8px;background:#fef2f2;border:1px solid #f87171;color:#991b1b;font-size:12px;}',
+            'html.dark .fc-status-err{background:#2d1414;border-color:#b91c1c;color:#fecaca;}',
+            '.fc-checklist{list-style:none;padding:0;margin:10px 0 0;display:flex;flex-direction:column;gap:6px;font-size:13px;}',
+            '.fc-details{margin-top:16px;background:var(--fc-card);border:1px solid var(--fc-border);border-radius:12px;padding:14px 18px;}',
+            '.fc-details summary{cursor:pointer;font-size:14px;font-weight:700;list-style:none;display:flex;align-items:center;justify-content:space-between;}',
+            '.fc-details summary::-webkit-details-marker{display:none;}'
+          ].join('\n');
+          var style = document.createElement('style');
+          style.id = 'foodcraft-fallback-css';
+          style.textContent = css;
+          document.head.appendChild(style);
+        }
+
+        // --- Browser-Local IndexedDB Vault (Used when no server DB is configured yet or on file://) ---
+        var DB_NAME = 'foodcraft_direct_vault_v1';
+        var STORE_NAME = 'recipes';
+        var STARTER_RECIPES = [
+          {
+            id: 1,
+            title: 'Pan-Seared Wild Salmon with Lemon Herb Butter',
+            cuisine: 'Mediterranean',
+            category: 'Main Dishes',
+            prepMinutes: 10,
+            cookMinutes: 16,
+            servings: 2,
+            ingredients: ['2 wild salmon fillets (6 oz)', '1 bunch asparagus spears', '2 tbsp unsalted butter', '1 tbsp olive oil', '2 cloves garlic, sliced', '1 lemon, zested & halved'],
+            instructions: ['Pat salmon dry and season with sea salt and black pepper.', 'Sear skin-side down in olive oil over medium-high heat for 5 minutes.', 'Add asparagus, flip salmon 2 minutes, baste with butter, garlic, and lemon juice.'],
+            tags: ['Keto / Low-Carb', 'High-Protein', 'Gluten-Free', 'Quick (<30m)']
+          },
+          {
+            id: 2,
+            title: 'Red Lentil & Golden Turmeric Coconut Dal',
+            cuisine: 'Indian',
+            category: 'Soups & Stews',
+            prepMinutes: 10,
+            cookMinutes: 22,
+            servings: 4,
+            ingredients: ['1.5 cups red split lentils', '1 can (14 oz) light coconut milk', '3 cups vegetable broth', '1 tbsp grated ginger & turmeric', '1 tsp mustard & cumin seeds', '2 cups baby spinach', '1 lime'],
+            instructions: ['Simmer rinsed lentils with broth, ginger, and turmeric for 18 minutes.', 'Stir in coconut milk and baby spinach until wilted.', 'Bloom mustard and cumin seeds in warm oil and pour over dal with lime juice.'],
+            tags: ['Plant-Based / Vegan', 'Gluten-Free', 'Dairy-Free', 'Budget-Friendly']
+          },
+          {
+            id: 3,
+            title: '15-Minute Gochujang Turkey Lettuce Wraps',
+            cuisine: 'Korean',
+            category: 'Main Dishes',
+            prepMinutes: 7,
+            cookMinutes: 10,
+            servings: 3,
+            ingredients: ['1.25 lb lean ground turkey', '2 tbsp gochujang paste', '2 tbsp low-sodium tamari', '1 tbsp rice vinegar', '1 tbsp grated ginger', '1 head butter lettuce', '2 cups shredded cabbage'],
+            instructions: ['Brown ground turkey over high heat until crisp.', 'Stir in ginger, gochujang, tamari, and vinegar; simmer 2 minutes.', 'Fold in shredded cabbage and spoon into crisp butter lettuce leaves.'],
+            tags: ['High-Protein', 'Dairy-Free', 'Quick (<30m)']
+          }
+        ];
+
+        function openVaultDb() {
+          return new Promise(function (resolve, reject) {
+            if (!window.indexedDB) {
+              reject(new Error('IndexedDB unavailable'));
+              return;
+            }
+            var req = window.indexedDB.open(DB_NAME, 1);
+            req.onupgradeneeded = function (e) {
+              var db = e.target.result;
+              if (!db.objectStoreNames.contains(STORE_NAME)) {
+                db.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
+              }
+            };
+            req.onsuccess = function () { resolve(req.result); };
+            req.onerror = function () { reject(req.error); };
+          });
+        }
+
+        function loadLocalRecipes() {
+          return openVaultDb().then(function (db) {
+            return new Promise(function (resolve, reject) {
+              var tx = db.transaction(STORE_NAME, 'readonly');
+              var req = tx.objectStore(STORE_NAME).getAll();
+              req.onsuccess = function () {
+                var items = req.result || [];
+                if (items.length === 0) {
+                  var wtx = db.transaction(STORE_NAME, 'readwrite');
+                  var store = wtx.objectStore(STORE_NAME);
+                  STARTER_RECIPES.forEach(function (r) { store.put(r); });
+                  wtx.oncomplete = function () { resolve(STARTER_RECIPES.slice()); };
+                  wtx.onerror = function () { resolve(STARTER_RECIPES.slice()); };
+                } else {
+                  resolve(items);
+                }
+              };
+              req.onerror = function () { reject(req.error); };
+            });
+          }).catch(function () {
+            try {
+              var raw = localStorage.getItem('foodcraft_direct_recipes');
+              if (raw) return JSON.parse(raw);
+            } catch (e) {}
+            return STARTER_RECIPES.slice();
+          });
+        }
+
+        function saveLocalRecipesBatch(newItems) {
+          return openVaultDb().then(function (db) {
+            return new Promise(function (resolve, reject) {
+              var tx = db.transaction(STORE_NAME, 'readwrite');
+              var store = tx.objectStore(STORE_NAME);
+              newItems.forEach(function (item) {
+                var clean = Object.assign({}, item);
+                delete clean.id;
+                store.add(clean);
+              });
+              tx.oncomplete = function () { resolve(newItems.length); };
+              tx.onerror = function () { reject(tx.error); };
+            });
+          }).catch(function () {
+            var existing = STARTER_RECIPES.slice();
+            try {
+              var raw = localStorage.getItem('foodcraft_direct_recipes');
+              if (raw) existing = JSON.parse(raw);
+            } catch (e) {}
+            var nextId = existing.reduce(function (m, r) { return Math.max(m, r.id || 0); }, 0) + 1;
+            newItems.forEach(function (item) {
+              existing.push(Object.assign({}, item, { id: nextId++ }));
+            });
+            try { localStorage.setItem('foodcraft_direct_recipes', JSON.stringify(existing)); } catch (e) {}
+            return newItems.length;
+          });
+        }
+
+        function deleteLocalRecipeById(id) {
+          return openVaultDb().then(function (db) {
+            return new Promise(function (resolve, reject) {
+              var tx = db.transaction(STORE_NAME, 'readwrite');
+              tx.objectStore(STORE_NAME).delete(id);
+              tx.oncomplete = function () { resolve(); };
+              tx.onerror = function () { reject(tx.error); };
+            });
+          }).catch(function () {});
+        }
+
+        function downloadFile(filename, content, mime) {
+          var blob = new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        }
+
+        function copyText(text, onDone) {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () { if (onDone) onDone(true); }).catch(function () { if (onDone) onDone(false); });
+            return;
+          }
+          try {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+            if (onDone) onDone(true);
+          } catch (e) {
+            if (onDone) onDone(false);
+          }
+        }
+
+        function parseCsvLine(line) {
+          var out = [];
+          var cur = '';
+          var inQuotes = false;
+          for (var i = 0; i < line.length; i++) {
+            var ch = line[i];
+            if (inQuotes) {
+              if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+              else if (ch === '"') inQuotes = false;
+              else cur += ch;
+            } else {
+              if (ch === '"') inQuotes = true;
+              else if (ch === ',') { out.push(cur.trim()); cur = ''; }
+              else cur += ch;
+            }
+          }
+          out.push(cur.trim());
+          return out;
+        }
+
+        function sqlEscape(val, isMysql) {
+          var s = String(val == null ? '' : val);
+          if (isMysql) {
+            return "'" + s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n') + "'";
+          }
+          return "'" + s.replace(/'/g, "''") + "'";
+        }
+
+        function phpSingleQuoteEscape(val) {
+          return String(val == null ? '' : val).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        }
+
+        function exportRecipesSql(recipes, isMysql) {
+          var lines = [
+            '-- FoodCraft ' + (isMysql ? 'MySQL / MariaDB' : 'SQLite') + ' Export',
+            '-- Generated ' + new Date().toISOString() + ' (' + recipes.length + ' recipes)',
+            isMysql ? 'SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 0;\nSTART TRANSACTION;' : 'PRAGMA foreign_keys = OFF;\nBEGIN TRANSACTION;',
+            ''
+          ];
+          recipes.forEach(function (r) {
+            var ingObjs = (r.ingredients || []).map(function (line) {
+              return typeof line === 'string' ? { amount: '', item: line } : line;
+            });
+            var ingText = ingObjs.map(function (x) { return [x.amount, x.item].filter(Boolean).join(' '); }).join(', ');
+            var tags = Array.isArray(r.tags) ? r.tags : [];
+            var prefix = isMysql ? 'INSERT IGNORE INTO recipes ' : 'INSERT INTO recipes ';
+            lines.push(
+              prefix +
+                '(owner_id, title, description, cuisine, category, prep_minutes, cook_minutes, servings, ingredients_json, ingredients_text, instructions_json, lifestyle_tags_json, lifestyle_tags_text, visibility, source_type) VALUES (' +
+                '1, ' +
+                sqlEscape(r.title, isMysql) + ', ' +
+                sqlEscape(r.description || '', isMysql) + ', ' +
+                sqlEscape(r.cuisine || 'Global', isMysql) + ', ' +
+                sqlEscape(r.category || 'Main Dishes', isMysql) + ', ' +
+                (Number(r.prepMinutes) || 15) + ', ' +
+                (Number(r.cookMinutes) || 20) + ', ' +
+                (Number(r.servings) || 4) + ', ' +
+                sqlEscape(JSON.stringify(ingObjs), isMysql) + ', ' +
+                sqlEscape(ingText, isMysql) + ', ' +
+                sqlEscape(JSON.stringify(r.instructions || []), isMysql) + ', ' +
+                sqlEscape(JSON.stringify(tags), isMysql) + ', ' +
+                sqlEscape(tags.join(', '), isMysql) + ', ' +
+                sqlEscape('private', isMysql) + ', ' +
+                sqlEscape('imported', isMysql) + ');'
+            );
+          });
+          lines.push('', isMysql ? 'COMMIT;\nSET FOREIGN_KEY_CHECKS = 1;' : 'COMMIT;\nPRAGMA foreign_keys = ON;', '');
+          return lines.join('\n');
+        }
+
+        function postPhpApi(payload) {
+          return fetch('./mysql-check.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          }).then(function (res) {
+            return res.text().then(function (txt) {
+              var parsed = null;
+              try { parsed = JSON.parse(txt); } catch (e) {}
+              return { status: res.status, parsed: parsed, raw: txt };
+            });
+          });
+        }
+
+        function launchFullFoodCraftApp() {
+          var fallbackCss = document.getElementById('foodcraft-fallback-css');
+          if (fallbackCss) fallbackCss.remove();
+          if (!document.querySelector('link[data-fc-app-css="1"]')) {
+            var link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = './foodcraft-app.css?v=20261201';
+            link.setAttribute('data-fc-app-css', '1');
+            document.head.appendChild(link);
+          }
+          return import('./foodcraft-app.js?v=20261201').then(function (mod) {
+            if (!mod || typeof mod.mountFoodCraftApp !== 'function') {
+              throw new Error('foodcraft-app.js loaded without mountFoodCraftApp export.');
+            }
+            var root = document.getElementById('root');
+            if (!root) throw new Error('Missing #root mount element.');
+            while (root.firstChild) root.removeChild(root.firstChild);
+            window.__FOODCRAFT_PHP_MODE__ = true;
+            bootedFallback = true;
+            mod.mountFoodCraftApp(root, {
+              onOpenServerSetup: function () {
+                var appCss = document.querySelector('link[data-fc-app-css="1"]');
+                if (appCss) appCss.remove();
+                while (root.firstChild) root.removeChild(root.firstChild);
+                bootedFallback = false;
+                bootFallback('server');
+              }
+            });
+            return true;
+          });
+        }
+
+        function bootFallback(initialTab) {
+          if (!shouldBootFallback()) return;
+          bootedFallback = true;
+          injectStyles();
+
+          var root = document.getElementById('root');
+          var isFileProtocol = window.location.protocol === 'file:';
+          var detectedHost = !isFileProtocol && window.location.hostname ? window.location.hostname : '192.168.43.8';
+
+          var state = {
+            tab: initialTab || 'vault',
+            recipes: [],
+            totalRecipes: 0,
+            storageMode: 'local', // 'local' (IndexedDB) or 'server_mysql' (live MariaDB via foodcraft.config.php)
+            search: '',
+            selectedRecipe: null,
+            showAddForm: false,
+            notice: '',
+            copiedCfg: false,
+            // Persistent server status from ./mysql-check.php (action: 'status')
+            serverStatus: null,
+            checkingStatus: false,
+            // Step 1 form values
+            cfgHost: detectedHost || '192.168.43.8',
+            cfgPort: '3000',
+            cfgDataDir: './data',
+            cfgDbEngine: 'mysql',
+            cfgMysqlHost: '192.168.43.8',
+            cfgMysqlPort: '3307',
+            cfgMysqlDb: 'foodcraft',
+            cfgMysqlUser: 'foodcraft',
+            cfgMysqlPassword: '',
+            showMysqlPassword: false,
+            step1Done: false,
+            mysqlCheck: null,
+            pathCheck: null,
+            // Optional Node/Docker Port 3000 server check
+            serverUrl: isFileProtocol ? 'http://localhost:3000' : 'http://' + detectedHost + ':3000',
+            serverCheck: null
+          };
+
+          function buildPhpConfigText() {
+            return [
+              '<?php',
+              '/**',
+              ' * FoodCraft — Saved Server Database Configuration (NEVER commit to GitHub)',
+              ' * Save this file as `foodcraft.config.php` in the SAME folder as `index.html`.',
+              ' * Replace PASTE_YOUR_PASSWORD_HERE with your MariaDB / MySQL password.',
+              ' */',
+              "if (basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) {",
+              '    http_response_code(403);',
+              "    exit('Forbidden');",
+              '}',
+              '',
+              'return [',
+              "    'dbEngine' => '" + phpSingleQuoteEscape(state.cfgDbEngine || 'mysql') + "',",
+              "    'host'     => '" + phpSingleQuoteEscape((state.cfgMysqlHost || '192.168.43.8').trim()) + "',",
+              "    'port'     => " + (Number(state.cfgMysqlPort) || 3307) + ',',
+              "    'database' => '" + phpSingleQuoteEscape((state.cfgMysqlDb || 'foodcraft').trim()) + "',",
+              "    'user'     => '" + phpSingleQuoteEscape((state.cfgMysqlUser || 'foodcraft').trim()) + "',",
+              "    'password' => 'PASTE_YOUR_PASSWORD_HERE',",
+              "    'dataDir'  => '" + phpSingleQuoteEscape((state.cfgDataDir || './data').trim()) + "',",
+              '];',
+              ''
+            ].join('\n');
+          }
+
+          function buildEnvText() {
+            return [
+              '# FoodCraft Node.js / Docker Configuration (.env)',
+              'PORT=' + (Number(state.cfgPort) || 3000),
+              'APP_URL="http://' + (state.cfgHost || 'localhost') + ':' + (Number(state.cfgPort) || 3000) + '"',
+              'FOODCRAFT_DATA_DIR="' + (state.cfgDataDir || './data') + '"',
+              'HOST_DATA_DIR="' + (state.cfgDataDir || './data') + '"',
+              'DB_ENGINE="' + state.cfgDbEngine + '"',
+              'MYSQL_HOST="' + (state.cfgMysqlHost || '192.168.43.8') + '"',
+              'MYSQL_PORT="' + (Number(state.cfgMysqlPort) || 3307) + '"',
+              'MYSQL_DATABASE="' + (state.cfgMysqlDb || 'foodcraft') + '"',
+              'MYSQL_USER="' + (state.cfgMysqlUser || 'foodcraft') + '"',
+              '# Enter your real DB password locally — never commit .env to Git',
+              'MYSQL_PASSWORD=""',
+              'GEMINI_API_KEY=""',
+              ''
+            ].join('\n');
+          }
+
+          function buildComposeText() {
+            var port = Number(state.cfgPort) || 3000;
+            var mysqlEnv = state.cfgDbEngine === 'mysql'
+              ? [
+                  '      DB_ENGINE: mysql',
+                  '      MYSQL_HOST: ' + (state.cfgMysqlHost || '192.168.43.8'),
+                  '      MYSQL_PORT: ' + (Number(state.cfgMysqlPort) || 3307),
+                  '      MYSQL_DATABASE: ' + (state.cfgMysqlDb || 'foodcraft'),
+                  '      MYSQL_USER: ' + (state.cfgMysqlUser || 'foodcraft'),
+                  '      MYSQL_PASSWORD: ${MYSQL_PASSWORD}'
+                ].join('\n')
+              : '      DB_ENGINE: sqlite';
+            return [
+              'services:',
+              '  foodcraft:',
+              '    build:',
+              '      context: .',
+              '      dockerfile: Dockerfile',
+              '    image: foodcraft:latest',
+              '    container_name: foodcraft',
+              '    platform: linux/amd64',
+              '    restart: unless-stopped',
+              '    ports:',
+              '      - "' + port + ':3000"',
+              '    environment:',
+              '      NODE_ENV: production',
+              '      PORT: 3000',
+              '      APP_URL: "http://' + (state.cfgHost || '192.168.43.8') + ':' + port + '"',
+              '      FOODCRAFT_DATA_DIR: /app/data',
+              mysqlEnv,
+              '    volumes:',
+              '      - "' + (state.cfgDataDir || './data') + ':/app/data"',
+              ''
+            ].join('\n');
+          }
+
+          function refreshRecipes() {
+            if (state.storageMode === 'server_mysql') {
+              return postPhpApi({ action: 'recipes_list', q: state.search.trim(), limit: 200 })
+                .then(function (resp) {
+                  if (resp.parsed && resp.parsed.ok && Array.isArray(resp.parsed.recipes)) {
+                    state.recipes = resp.parsed.recipes;
+                    state.totalRecipes = typeof resp.parsed.total === 'number' ? resp.parsed.total : resp.parsed.recipes.length;
+                    render();
+                    return;
+                  }
+                  return loadLocalRecipes().then(function (items) {
+                    state.recipes = items;
+                    state.totalRecipes = items.length;
+                    render();
+                  });
+                })
+                .catch(function () {
+                  return loadLocalRecipes().then(function (items) {
+                    state.recipes = items;
+                    state.totalRecipes = items.length;
+                    render();
+                  });
+                });
+            }
+            return loadLocalRecipes().then(function (items) {
+              state.recipes = items;
+              state.totalRecipes = items.length;
+              render();
+            });
+          }
+
+          function checkSavedServerStatus(showNoticeOnSuccess) {
+            if (isFileProtocol) {
+              return Promise.resolve();
+            }
+            state.checkingStatus = true;
+            render();
+            return postPhpApi({ action: 'status' })
+              .then(function (resp) {
+                state.checkingStatus = false;
+                if (resp.parsed && resp.parsed.lanRequired) {
+                  state.serverStatus = {
+                    lanRequired: true,
+                    error: resp.parsed.error,
+                    lanUrl: 'http://192.168.43.8' + window.location.pathname
+                  };
+                  state.storageMode = 'local';
+                  render();
+                  return;
+                }
+                if (resp.parsed && resp.parsed.ok) {
+                  state.serverStatus = resp.parsed;
+                  if (resp.parsed.settings) {
+                    var s = resp.parsed.settings;
+                    if (s.host) state.cfgMysqlHost = s.host;
+                    if (s.port) state.cfgMysqlPort = String(s.port);
+                    if (s.database) state.cfgMysqlDb = s.database;
+                    if (s.user) state.cfgMysqlUser = s.user;
+                    if (s.dataDir) state.cfgDataDir = s.dataDir;
+                    if (s.dbEngine) state.cfgDbEngine = s.dbEngine;
+                  }
+                  if (resp.parsed.port) {
+                    state.cfgMysqlPort = String(resp.parsed.port);
+                  }
+                  if (resp.parsed.ready) {
+                    state.step1Done = true;
+                    state.storageMode = 'server_mysql';
+                    if (showNoticeOnSuccess) {
+                      state.notice = 'Verified! foodcraft.config.php is active and connected to ' + (resp.parsed.isMariaDb ? 'MariaDB' : 'MySQL') + ' (' + resp.parsed.settings.database + '). You are all set to go back to the Home Page!';
+                    }
+                    return refreshRecipes();
+                  } else {
+                    if (resp.parsed.connected && resp.parsed.tablesReady) {
+                      state.step1Done = true;
+                    }
+                    state.storageMode = 'local';
+                    render();
+                  }
+                } else {
+                  render();
+                }
+              })
+              .catch(function () {
+                state.checkingStatus = false;
+                render();
+              });
+          }
+
+          function validateMysqlFields(allowSavedPassword) {
+            var host = (state.cfgMysqlHost || '').trim();
+            var port = Number(state.cfgMysqlPort);
+            var dbName = (state.cfgMysqlDb || '').trim();
+            var user = (state.cfgMysqlUser || '').trim();
+            var pwd = state.cfgMysqlPassword || '';
+            var errors = [];
+            var lower = host.toLowerCase();
+            if (!host || !/^[a-zA-Z0-9._:-]+$/.test(host)) {
+              errors.push('Enter a valid MySQL/MariaDB host or IP (e.g. 192.168.43.8 or localhost).');
+            } else if (
+              lower === '169.254.169.254' ||
+              lower === '169.254.170.2' ||
+              lower === 'metadata.google.internal' ||
+              lower.indexOf('169.254.') === 0 ||
+              lower.indexOf('fe80:') === 0
+            ) {
+              errors.push('Link-local and cloud metadata hosts are blocked for security.');
+            }
+            if (!Number.isInteger(port) || port < 1 || port > 65535) {
+              errors.push('Port must be a valid number between 1 and 65535 (3307 for QNAP MariaDB, 3306 for standard MySQL).');
+            }
+            if (!/^[a-zA-Z0-9_]{1,64}$/.test(dbName)) {
+              errors.push('Database name must contain only letters, numbers, and underscores.');
+            }
+            if (!user) {
+              errors.push('MySQL/MariaDB username is required.');
+            }
+            var hasSavedPwd = state.serverStatus && state.serverStatus.settings && state.serverStatus.settings.hasPassword;
+            if (!pwd && !(allowSavedPassword && hasSavedPwd)) {
+              errors.push('Enter your MariaDB / MySQL password to test the connection.');
+            }
+            return {
+              valid: errors.length === 0,
+              errors: errors,
+              cfg: { host: host, port: port, database: dbName, user: user, password: pwd }
+            };
+          }
+
+          function runMysqlAction(action) {
+            var check = validateMysqlFields(true);
+            if (!check.valid) {
+              state.mysqlCheck = {
+                level: 'err',
+                title: 'Fix these fields first:',
+                detail: check.errors.join(' ')
+              };
+              render();
+              return;
+            }
+
+            var cfg = check.cfg;
+            var cliCmd = action === 'init_schema'
+              ? 'mysql -h ' + cfg.host + ' -P ' + cfg.port + ' -u ' + cfg.user + ' -p ' + cfg.database + ' < db/schema.mysql.sql'
+              : 'mysql -h ' + cfg.host + ' -P ' + cfg.port + ' -u ' + cfg.user + ' -p ' + cfg.database + ' -e "SELECT VERSION(), DATABASE();"';
+
+            if (isFileProtocol) {
+              state.mysqlCheck = {
+                level: 'warn',
+                title: 'Fields validated (Host ' + cfg.host + ':' + cfg.port + ', DB ' + cfg.database + ', User ' + cfg.user + ').',
+                detail: 'Browsers opened directly from disk (file://) cannot open TCP sockets to MySQL. Open FoodCraft via your LAN server or run start-windows.bat / ./start-linux.sh.',
+                cli: cliCmd
+              };
+              render();
+              return;
+            }
+
+            state.mysqlCheck = {
+              level: 'pending',
+              title: (action === 'init_schema' ? 'Creating & initializing database on ' : 'Testing connection to ') + cfg.host + ':' + cfg.port + ' ...',
+              detail: 'Checking MariaDB/MySQL via ./mysql-check.php...'
+            };
+            render();
+
+            postPhpApi({
+              action: action,
+              host: cfg.host,
+              port: cfg.port,
+              database: cfg.database,
+              user: cfg.user,
+              password: cfg.password
+            })
+              .then(function (resp) {
+                if (resp.parsed && resp.parsed.ok) {
+                  if (resp.parsed.port && String(resp.parsed.port) !== String(state.cfgMysqlPort)) {
+                    state.cfgMysqlPort = String(resp.parsed.port);
+                  }
+                  if (resp.parsed.appDir) {
+                    if (!state.serverStatus) state.serverStatus = {};
+                    state.serverStatus.appDir = resp.parsed.appDir;
+                    state.serverStatus.expectedConfigPath = resp.parsed.expectedConfigPath;
+                  }
+                  var portNote = resp.parsed.autoAdjusted
+                    ? ' (auto-detected port ' + resp.parsed.port + ')'
+                    : ' (' + resp.parsed.host + ':' + resp.parsed.port + ')';
+
+                  if (action === 'init_schema') {
+                    var tbls = Array.isArray(resp.parsed.tablesCreated) ? resp.parsed.tablesCreated : [];
+                    state.step1Done = true;
+                    state.mysqlCheck = {
+                      level: 'ok',
+                      title: 'Step 1 Complete! Database "' + resp.parsed.database + '" initialized with ' + tbls.length + ' tables in ' + resp.parsed.latencyMs + 'ms' + portNote,
+                      detail: resp.parsed.configFound
+                        ? 'Your server config file is already present — verifying saved settings now...'
+                        : 'Next: Complete Step 2 below to save foodcraft.config.php on your server so these settings stay permanent.'
+                    };
+                    render();
+                    if (resp.parsed.configFound) {
+                      checkSavedServerStatus(true);
+                    }
+                    return;
+                  }
+
+                  var engine = resp.parsed.isMariaDb ? 'MariaDB' : 'MySQL';
+                  var tblCount = Array.isArray(resp.parsed.existingTables) ? resp.parsed.existingTables.length : 0;
+                  var tablesReady = Boolean(resp.parsed.tablesReady);
+                  if (tablesReady) state.step1Done = true;
+                  var nextStep = !tablesReady
+                    ? ' Next: Click "Create & Initialize Database" to create the 11 FoodCraft tables.'
+                    : (resp.parsed.configFound
+                        ? ' Your foodcraft.config.php is already on the server!'
+                        : ' Step 1 Complete! Now follow Step 2 below to save foodcraft.config.php on your server so settings stay permanent.');
+                  state.mysqlCheck = {
+                    level: 'ok',
+                    title: 'Connected to ' + engine + ' ' + (resp.parsed.serverVersion || '') + portNote + ' (' + resp.parsed.latencyMs + 'ms)',
+                    detail: 'Database "' + resp.parsed.database + '": ' + (resp.parsed.databaseExists ? 'Exists' : 'Not created yet') + ' · Tables: ' + tblCount + '.' + nextStep
+                  };
+                  render();
+                  return;
+                }
+
+                if (resp.parsed && resp.parsed.lanRequired) {
+                  var lanUrl = 'http://192.168.43.8' + window.location.pathname;
+                  state.mysqlCheck = {
+                    level: 'warn',
+                    title: 'Open via your Local LAN IP to configure your server',
+                    detail: resp.parsed.error,
+                    lanUrl: lanUrl
+                  };
+                  render();
+                  return;
+                }
+
+                if (resp.parsed && resp.parsed.error) {
+                  state.mysqlCheck = {
+                    level: 'err',
+                    title: 'MariaDB / MySQL connection failed',
+                    detail: resp.parsed.error
+                  };
+                  render();
+                  return;
+                }
+
+                state.mysqlCheck = {
+                  level: 'warn',
+                  title: 'Could not reach ./mysql-check.php on this web server',
+                  detail: 'Make sure mysql-check.php is uploaded in the same folder as index.html with PHP enabled.',
+                  cli: cliCmd
+                };
+                render();
+              })
+              .catch(function () {
+                state.mysqlCheck = {
+                  level: 'warn',
+                  title: 'Could not reach ./mysql-check.php',
+                  detail: 'Make sure mysql-check.php is in the same folder as index.html on your LAN web server.',
+                  cli: cliCmd
+                };
+                render();
+              });
+          }
+
+          function runPathCheck() {
+            var dir = (state.cfgDataDir || '').trim();
+            if (isFileProtocol) {
+              state.pathCheck = {
+                summary: 'Local path format check complete (file:// mode)',
+                items: [{ label: 'Current Location', path: window.location.href, status: 'ok', detail: 'Opened directly from local disk.' }]
+              };
+              render();
+              return;
+            }
+            state.pathCheck = { summary: 'Checking server paths...', items: [] };
+            render();
+            postPhpApi({ action: 'check_paths', dataDir: dir })
+              .then(function (resp) {
+                if (resp.parsed && resp.parsed.ok && Array.isArray(resp.parsed.items)) {
+                  state.pathCheck = {
+                    summary: 'Live server filesystem check via PHP ' + (resp.parsed.phpVersion || '') + ' (Root: ' + resp.parsed.appDir + ' · pdo_mysql: ' + (resp.parsed.pdoMysqlLoaded ? 'enabled' : 'missing') + ')',
+                    items: resp.parsed.items
+                  };
+                } else {
+                  state.pathCheck = {
+                    summary: (resp.parsed && resp.parsed.error) ? resp.parsed.error : 'Could not run server path check.',
+                    items: []
+                  };
+                }
+                render();
+              })
+              .catch(function () {
+                state.pathCheck = { summary: 'Could not reach ./mysql-check.php for path check.', items: [] };
+                render();
+              });
+          }
+
+          function testServerUrl() {
+            var target = (state.serverUrl || '').trim().replace(/\/+$/, '');
+            if (!target || !/^https?:\/\//i.test(target)) {
+              state.serverCheck = { ok: false, msg: 'Enter a valid http:// or https:// FoodCraft Node/Docker URL (for example http://192.168.43.8:3000).' };
+              render();
+              return;
+            }
+            state.serverCheck = { pending: true, msg: 'Checking ' + target + '/api/health ...' };
+            render();
+            fetch(target + '/api/health', { mode: 'cors' })
+              .then(function (r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+              })
+              .then(function (data) {
+                state.serverCheck = {
+                  ok: true,
+                  url: target,
+                  msg: 'Full Node.js / Docker FoodCraft Server is ONLINE at ' + target + ' (' + (data.recipeCount || 0) + ' recipes, engine: ' + (data.dbEngine || 'sqlite') + ').'
+                };
+                render();
+              })
+              .catch(function () {
+                state.serverCheck = {
+                  ok: false,
+                  msg: 'No Node.js/Docker server responded at ' + target + '. That is totally optional — you can keep using FoodCraft right here with MariaDB or Browser-Local Vault.'
+                };
+                render();
+              });
+          }
+
+          function saveNewRecipes(items, successMsg) {
+            if (state.storageMode === 'server_mysql') {
+              return postPhpApi({ action: 'recipes_add', recipes: items })
+                .then(function (resp) {
+                  if (resp.parsed && resp.parsed.ok) {
+                    state.notice = successMsg || ('Saved ' + resp.parsed.inserted + ' recipe(s) to your live MariaDB database.');
+                    return refreshRecipes();
+                  }
+                  state.notice = 'Could not save to MariaDB: ' + ((resp.parsed && resp.parsed.error) || 'Unknown error');
+                  render();
+                });
+            }
+            return saveLocalRecipesBatch(items).then(function (count) {
+              state.notice = successMsg || ('Saved ' + count + ' recipe(s) to your Browser-Local Vault.');
+              return refreshRecipes();
+            });
+          }
+
+          function deleteRecipe(id) {
+            if (state.storageMode === 'server_mysql') {
+              return postPhpApi({ action: 'recipes_delete', id: id }).then(function () {
+                if (state.selectedRecipe && state.selectedRecipe.id === id) state.selectedRecipe = null;
+                return refreshRecipes();
+              });
+            }
+            return deleteLocalRecipeById(id).then(function () {
+              if (state.selectedRecipe && state.selectedRecipe.id === id) state.selectedRecipe = null;
+              return refreshRecipes();
+            });
+          }
+
+          function handleImportFile(file) {
+            if (!file) return;
+            var reader = new FileReader();
+            reader.onload = function () {
+              var text = String(reader.result || '');
+              var name = file.name.toLowerCase();
+              var imported = [];
+              try {
+                if (name.endsWith('.json')) {
+                  var parsed = JSON.parse(text);
+                  var arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.recipes) ? parsed.recipes : [parsed]);
+                  arr.slice(0, 2000).forEach(function (item) {
+                    if (item && (item.title || item.name)) {
+                      imported.push({
+                        title: String(item.title || item.name).slice(0, 180),
+                        cuisine: String(item.cuisine || 'Global').slice(0, 60),
+                        category: String(item.category || 'Main Dishes').slice(0, 60),
+                        prepMinutes: Number(item.prepMinutes || item.prep_minutes || 15),
+                        cookMinutes: Number(item.cookMinutes || item.cook_minutes || 20),
+                        servings: Number(item.servings || 4),
+                        ingredients: Array.isArray(item.ingredients)
+                          ? item.ingredients.map(function (x) { return typeof x === 'string' ? x : [x.amount, x.item].filter(Boolean).join(' '); })
+                          : String(item.ingredients || '').split(/\r?\n|;/).filter(Boolean),
+                        instructions: Array.isArray(item.instructions || item.directions)
+                          ? (item.instructions || item.directions).map(String)
+                          : String(item.instructions || item.directions || '').split(/\r?\n/).filter(Boolean),
+                        tags: Array.isArray(item.lifestyleTags || item.tags) ? (item.lifestyleTags || item.tags).map(String) : []
+                      });
+                    }
+                  });
+                } else if (name.endsWith('.jsonl') || name.endsWith('.ndjson')) {
+                  text.split(/\r?\n/).slice(0, 2000).forEach(function (line) {
+                    var t = line.trim();
+                    if (!t) return;
+                    try {
+                      var item = JSON.parse(t);
+                      if (item && (item.title || item.name)) {
+                        imported.push({
+                          title: String(item.title || item.name).slice(0, 180),
+                          cuisine: String(item.cuisine || 'Global').slice(0, 60),
+                          category: String(item.category || 'Main Dishes').slice(0, 60),
+                          prepMinutes: Number(item.prepMinutes || 15),
+                          cookMinutes: Number(item.cookMinutes || 20),
+                          servings: Number(item.servings || 4),
+                          ingredients: Array.isArray(item.ingredients)
+                            ? item.ingredients.map(function (x) { return typeof x === 'string' ? x : [x.amount, x.item].filter(Boolean).join(' '); })
+                            : [],
+                          instructions: Array.isArray(item.instructions) ? item.instructions.map(String) : [],
+                          tags: Array.isArray(item.lifestyleTags || item.tags) ? (item.lifestyleTags || item.tags).map(String) : []
+                        });
+                      }
+                    } catch (e) {}
+                  });
+                } else {
+                  var lines = text.split(/\r?\n/).filter(function (l) { return l.trim().length > 0; });
+                  if (lines.length > 1) {
+                    var headers = parseCsvLine(lines[0]).map(function (h) { return h.toLowerCase(); });
+                    var idxTitle = headers.findIndex(function (h) { return h === 'title' || h === 'name' || h === 'recipe_name'; });
+                    var idxCuisine = headers.findIndex(function (h) { return h === 'cuisine' || h === 'category'; });
+                    var idxIng = headers.findIndex(function (h) { return h.indexOf('ingredient') !== -1; });
+                    var idxDir = headers.findIndex(function (h) { return h.indexOf('direction') !== -1 || h.indexOf('instruction') !== -1; });
+                    lines.slice(1, 2001).forEach(function (line) {
+                      var cols = parseCsvLine(line);
+                      var title = cols[idxTitle >= 0 ? idxTitle : 0];
+                      if (!title) return;
+                      var rawIng = idxIng >= 0 ? cols[idxIng] || '' : '';
+                      var rawDir = idxDir >= 0 ? cols[idxDir] || '' : '';
+                      var ings = [];
+                      var dirs = [];
+                      try { ings = JSON.parse(rawIng); } catch (e) { ings = rawIng.split(/;|\|/).map(function (s) { return s.trim(); }).filter(Boolean); }
+                      try { dirs = JSON.parse(rawDir); } catch (e) { dirs = rawDir.split(/;|\|/).map(function (s) { return s.trim(); }).filter(Boolean); }
+                      imported.push({
+                        title: title.slice(0, 180),
+                        cuisine: (idxCuisine >= 0 && cols[idxCuisine]) ? cols[idxCuisine].slice(0, 60) : 'Global',
+                        category: 'Imported',
+                        prepMinutes: 15,
+                        cookMinutes: 20,
+                        servings: 4,
+                        ingredients: Array.isArray(ings) ? ings.map(String) : [],
+                        instructions: Array.isArray(dirs) ? dirs.map(String) : [],
+                        tags: []
+                      });
+                    });
+                  }
+                }
+              } catch (err) {
+                state.notice = 'Could not parse file: ' + (err.message || 'Invalid format');
+                render();
+                return;
+              }
+              if (imported.length === 0) {
+                state.notice = 'No recipes found in ' + file.name + '.';
+                render();
+                return;
+              }
+              var destLabel = state.storageMode === 'server_mysql' ? 'your live MariaDB database' : 'your local browser IndexedDB vault';
+              saveNewRecipes(imported, 'Imported ' + imported.length + ' recipes into ' + destLabel + '.');
+            };
+            reader.readAsText(file);
+          }
+
+          var searchTimer = null;
+
+          function render() {
+            var activeEl = document.activeElement;
+            var wasSearchFocused = activeEl && activeEl.id === 'fc-vault-search';
+            var caretPos = wasSearchFocused && typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null;
+            root.innerHTML = '';
+            var isServerReady = Boolean(state.serverStatus && state.serverStatus.ready);
+            var st = state.serverStatus || {};
+            var engineName = st.isMariaDb ? 'MariaDB' : 'MySQL';
+            var modeLabel = isServerReady
+              ? 'Server Active · ' + engineName + ' (' + (st.settings ? st.settings.database : state.cfgMysqlDb) + ')'
+              : (isFileProtocol
+                  ? 'Direct Folder Mode (file:// — Local Vault)'
+                  : 'Browser-Local Mode (' + window.location.host + ' — Server Setup Optional)');
+
+            var header = el('div', { className: 'fc-header' }, [
+              el('div', { className: 'fc-brand' }, [
+                el('h1', { className: 'fc-title', text: 'FoodCraft' }),
+                el('span', { className: 'fc-badge' + (isServerReady ? ' fc-badge-ok' : ''), text: modeLabel })
+              ]),
+              el('div', { className: 'fc-tabs' }, [
+                el('button', {
+                  type: 'button',
+                  className: 'fc-tab' + (state.tab === 'vault' ? ' active' : ''),
+                  text: (isServerReady ? 'Home · MariaDB Vault (' : 'Home · Local Vault (') + state.totalRecipes + ')',
+                  onClick: function () { state.tab = 'vault'; refreshRecipes(); }
+                }),
+                el('button', {
+                  type: 'button',
+                  className: 'fc-tab' + (state.tab === 'server' ? ' active' : ''),
+                  text: isServerReady ? 'Server Setup (Verified ✓)' : 'Server & Database Setup',
+                  onClick: function () { state.tab = 'server'; render(); }
+                })
+              ])
+            ]);
+
+            var topBanner = isServerReady
+              ? el('div', { className: 'fc-banner-ok' }, [
+                  el('div', null, [
+                    el('strong', { text: '✓ Server Configured & Connected: ' }),
+                    document.createTextNode(
+                      'Reading saved settings from ' + (st.configFile || 'foodcraft.config.php') + ' · ' + engineName + ' ' + (st.serverVersion || '') + ' (' + (st.host || state.cfgMysqlHost) + ':' + (st.port || state.cfgMysqlPort) + ') · ' + (Array.isArray(st.existingTables) ? st.existingTables.length : 11) + ' tables active.'
+                    )
+                  ]),
+                  el('button', {
+                    type: 'button',
+                    className: 'fc-btn fc-btn-primary',
+                    text: 'Launch Full FoodCraft App (Claim Owner, People & AI) →',
+                    onClick: function () {
+                      launchFullFoodCraftApp().catch(function (err) {
+                        state.notice = 'Could not load foodcraft-app.js: ' + (err && err.message ? err.message : 'Make sure foodcraft-app.js and foodcraft-app.css are uploaded beside index.html.');
+                        render();
+                      });
+                    }
+                  })
+                ])
+              : el('div', { className: 'fc-banner' }, [
+                  el('strong', { text: isFileProtocol ? 'Local Browser Vault Active: ' : 'Local Browser Vault Active (Server DB not saved yet): ' }),
+                  document.createTextNode(
+                    'You can use FoodCraft right now with the Local Vault below, or open "Server & Database Setup" to connect MariaDB/MySQL permanently with foodcraft.config.php.'
+                  )
+                ]);
+
+            var children = [header, topBanner];
+
+            if (state.notice) {
+              children.push(
+                el('div', { className: 'fc-status-ok' }, [
+                  el('span', { text: state.notice }),
+                  el('button', { type: 'button', className: 'fc-btn', text: 'Dismiss', onClick: function () { state.notice = ''; render(); } })
+                ])
+              );
+            }
+
+            if (state.tab === 'vault') {
+              var q = state.search.trim().toLowerCase();
+              var filtered = state.storageMode === 'server_mysql'
+                ? state.recipes
+                : state.recipes.filter(function (r) {
+                    if (!q) return true;
+                    var blob = [r.title, r.cuisine, r.category, (r.ingredients || []).join(' '), (r.tags || []).join(' ')].join(' ').toLowerCase();
+                    return blob.indexOf(q) !== -1;
+                  });
+
+              var fileInput = el('input', {
+                type: 'file',
+                accept: '.csv,.json,.jsonl,.ndjson',
+                style: 'display:none',
+                onChange: function (e) { handleImportFile(e.target.files && e.target.files[0]); }
+              });
+
+              var searchInput = el('input', {
+                id: 'fc-vault-search',
+                type: 'search',
+                className: 'fc-input',
+                style: 'max-width:340px',
+                placeholder: 'Search titles, ingredients, cuisines...',
+                value: state.search,
+                onInput: function (e) {
+                  state.search = e.target.value;
+                  if (state.storageMode === 'server_mysql') {
+                    if (searchTimer) clearTimeout(searchTimer);
+                    searchTimer = setTimeout(refreshRecipes, 220);
+                  } else {
+                    render();
+                  }
+                }
+              });
+
+              var toolbar = el('div', { className: 'fc-card' }, [
+                el('h2', { text: isServerReady ? 'FoodCraft Recipe Vault (Live MariaDB / MySQL Server)' : 'Browser-Local Recipe Vault (Zero Docker / Zero Server)' }),
+                el('p', {
+                  className: 'fc-muted',
+                  text: isServerReady
+                    ? 'Connected directly to your MariaDB database "' + (st.settings ? st.settings.database : state.cfgMysqlDb) + '" via foodcraft.config.php. Every recipe you add, import, or delete is saved on your server.'
+                    : 'Stored locally in your browser IndexedDB right from this folder. Import CSV/JSON/JSONL files, export .SQL backups, or configure MariaDB in the Server & Database Setup tab.'
+                }),
+                el('div', { className: 'fc-row' }, [
+                  searchInput,
+                  el('button', {
+                    type: 'button',
+                    className: 'fc-btn fc-btn-primary',
+                    text: state.showAddForm ? 'Close Form' : '+ Add Recipe',
+                    onClick: function () { state.showAddForm = !state.showAddForm; render(); }
+                  }),
+                  fileInput,
+                  el('button', {
+                    type: 'button',
+                    className: 'fc-btn',
+                    text: 'Import CSV / JSON / JSONL',
+                    onClick: function () { fileInput.click(); }
+                  }),
+                  isServerReady && state.recipes.length === 0
+                    ? el('button', {
+                        type: 'button',
+                        className: 'fc-btn',
+                        text: 'Load 3 Starter Recipes into MariaDB',
+                        onClick: function () {
+                          saveNewRecipes(STARTER_RECIPES, 'Loaded 3 starter recipes into your live MariaDB database!');
+                        }
+                      })
+                    : null,
+                  el('button', {
+                    type: 'button',
+                    className: 'fc-btn',
+                    text: 'Export MySQL / MariaDB .SQL',
+                    onClick: function () {
+                      downloadFile('foodcraft_mysql.sql', exportRecipesSql(state.recipes, true), 'application/sql;charset=utf-8');
+                      state.notice = 'Exported ' + state.recipes.length + ' recipes as MySQL/MariaDB .SQL.';
+                      render();
+                    }
+                  }),
+                  el('button', {
+                    type: 'button',
+                    className: 'fc-btn',
+                    text: 'Export SQLite .SQL',
+                    onClick: function () {
+                      downloadFile('foodcraft_sqlite.sql', exportRecipesSql(state.recipes, false), 'application/sql;charset=utf-8');
+                      state.notice = 'Exported ' + state.recipes.length + ' recipes as SQLite .SQL.';
+                      render();
+                    }
+                  })
+                ])
+              ]);
+              children.push(toolbar);
+
+              if (state.showAddForm) {
+                var fTitle = el('input', { className: 'fc-input', placeholder: 'e.g. Cast-Iron Garlic Herb Chicken' });
+                var fCuisine = el('input', { className: 'fc-input', value: 'Global' });
+                var fIngs = el('textarea', { className: 'fc-textarea', rows: '4', placeholder: 'One ingredient per line' });
+                var fSteps = el('textarea', { className: 'fc-textarea', rows: '4', placeholder: 'One instruction step per line' });
+                children.push(
+                  el('div', { className: 'fc-card' }, [
+                    el('h2', { text: isServerReady ? 'Add Recipe to MariaDB Server' : 'Add Recipe to Browser-Local Vault' }),
+                    el('div', { className: 'fc-grid' }, [
+                      el('div', { className: 'fc-field' }, [el('label', { text: 'Recipe Title' }), fTitle]),
+                      el('div', { className: 'fc-field' }, [el('label', { text: 'Cuisine' }), fCuisine])
+                    ]),
+                    el('div', { className: 'fc-grid' }, [
+                      el('div', { className: 'fc-field' }, [el('label', { text: 'Ingredients (one per line)' }), fIngs]),
+                      el('div', { className: 'fc-field' }, [el('label', { text: 'Instructions (one per line)' }), fSteps])
+                    ]),
+                    el('div', { className: 'fc-row' }, [
+                      el('button', {
+                        type: 'button',
+                        className: 'fc-btn fc-btn-primary',
+                        text: isServerReady ? 'Save Recipe to MariaDB' : 'Save Recipe Locally',
+                        onClick: function () {
+                          var t = fTitle.value.trim();
+                          if (!t) { state.notice = 'Please enter a recipe title.'; render(); return; }
+                          state.showAddForm = false;
+                          saveNewRecipes([{
+                            title: t,
+                            cuisine: fCuisine.value.trim() || 'Global',
+                            category: 'Custom',
+                            prepMinutes: 15,
+                            cookMinutes: 20,
+                            servings: 4,
+                            ingredients: fIngs.value.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean),
+                            instructions: fSteps.value.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean),
+                            tags: []
+                          }], 'Saved "' + t + '" to ' + (isServerReady ? 'your live MariaDB server.' : 'your browser-local vault.'));
+                        }
+                      })
+                    ])
+                  ])
+                );
+              }
+
+              if (state.selectedRecipe) {
+                var sr = state.selectedRecipe;
+                children.push(
+                  el('div', { className: 'fc-card' }, [
+                    el('div', { className: 'fc-row', style: 'justify-content:space-between;margin-top:0' }, [
+                      el('h2', { text: sr.title }),
+                      el('button', { type: 'button', className: 'fc-btn', text: 'Close', onClick: function () { state.selectedRecipe = null; render(); } })
+                    ]),
+                    el('p', { className: 'fc-meta', text: (sr.cuisine || 'Global') + ' · Prep ' + (sr.prepMinutes || 15) + 'm · Cook ' + (sr.cookMinutes || 20) + 'm · Serves ' + (sr.servings || 4) }),
+                    el('div', { className: 'fc-grid' }, [
+                      el('div', null, [
+                        el('strong', { text: 'Ingredients' }),
+                        el('ul', null, (sr.ingredients || []).map(function (i) { return el('li', { text: i }); }))
+                      ]),
+                      el('div', null, [
+                        el('strong', { text: 'Instructions' }),
+                        el('ol', null, (sr.instructions || []).map(function (s) { return el('li', { text: s }); }))
+                      ])
+                    ])
+                  ])
+                );
+              }
+
+              if (filtered.length === 0) {
+                children.push(
+                  el('div', { className: 'fc-card' }, [
+                    el('p', {
+                      className: 'fc-muted',
+                      text: isServerReady
+                        ? 'Your MariaDB "foodcraft" database is connected and ready, and has 0 recipes so far. Click "+ Add Recipe", "Load 3 Starter Recipes into MariaDB", or "Import CSV / JSON / JSONL" above!'
+                        : 'No matching recipes found.'
+                    })
+                  ])
+                );
+              } else {
+                var grid = el('div', { className: 'fc-recipes' }, filtered.map(function (r) {
+                  return el('div', { className: 'fc-recipe' }, [
+                    el('div', null, [
+                      el('h3', { text: r.title }),
+                      el('div', { className: 'fc-meta', text: (r.cuisine || 'Global') + ' · ' + (r.ingredients ? r.ingredients.length : 0) + ' ingredients · Serves ' + (r.servings || 4) }),
+                      el('p', { text: (r.ingredients || []).slice(0, 3).join(', ') })
+                    ]),
+                    el('div', { className: 'fc-row' }, [
+                      el('button', { type: 'button', className: 'fc-btn fc-btn-primary', text: 'View', onClick: function () { state.selectedRecipe = r; render(); } }),
+                      el('button', {
+                        type: 'button',
+                        className: 'fc-btn',
+                        text: 'Delete',
+                        onClick: function () { deleteRecipe(r.id); }
+                      })
+                    ])
+                  ]);
+                }));
+                children.push(grid);
+              }
+            } else {
+              // =========================================================================
+              // TAB 2: CLEAN 3-STEP PERSISTENT SERVER SETUP WIZARD
+              // =========================================================================
+              var expectedPath = (st.expectedConfigPath) || (st.appDir ? (st.appDir + '/foodcraft.config.php') : './foodcraft.config.php');
+              var phpConfigPre = el('pre', { className: 'fc-pre', text: buildPhpConfigText() });
+              var envPre = el('pre', { className: 'fc-pre', text: buildEnvText() });
+              function syncPreviews() {
+                phpConfigPre.textContent = buildPhpConfigText();
+                envPre.textContent = buildEnvText();
+              }
+
+              // If accessed via public domain WAN IP, show direct 1-click LAN link
+              if (st.lanRequired) {
+                children.push(
+                  el('div', { className: 'fc-card' }, [
+                    el('h2', { text: 'Open via Local LAN IP to Configure Server' }),
+                    el('p', { className: 'fc-muted', text: st.error }),
+                    el('div', { className: 'fc-row' }, [
+                      el('a', { href: st.lanUrl, className: 'fc-btn fc-btn-primary', text: 'Open ' + st.lanUrl + ' →' })
+                    ])
+                  ])
+                );
+              }
+
+              // READY CARD (Shown prominently at top when foodcraft.config.php is verified!)
+              if (isServerReady) {
+                children.push(
+                  el('div', { className: 'fc-card fc-card-ok' }, [
+                    el('h2', { text: '✓ All Settings Good — Server Permanently Configured!' }),
+                    el('p', {
+                      style: 'margin:4px 0 0;font-size:13px;',
+                      text: 'FoodCraft verified your saved config file and connected to ' + engineName + ' ' + (st.serverVersion || '') + ' on ' + (st.host || state.cfgMysqlHost) + ':' + (st.port || state.cfgMysqlPort) + ' · Database "' + (st.settings ? st.settings.database : state.cfgMysqlDb) + '" (' + (Array.isArray(st.existingTables) ? st.existingTables.length : 11) + ' tables ready · ' + (typeof st.recipeCount === 'number' ? st.recipeCount : 0) + ' recipes).'
+                    }),
+                    el('div', { className: 'fc-path-box', text: 'Active Config File: ' + (st.configPath || expectedPath) }),
+                    el('div', { className: 'fc-row' }, [
+                      el('button', {
+                        type: 'button',
+                        className: 'fc-btn fc-btn-primary',
+                        text: 'Launch Full FoodCraft Setup & App (Owner, People & AI) →',
+                        onClick: function () {
+                          launchPrebuiltPhpApp().catch(function () {
+                            state.tab = 'vault';
+                            refreshRecipes();
+                          });
+                        }
+                      }),
+                      el('button', {
+                        type: 'button',
+                        className: 'fc-btn',
+                        text: state.checkingStatus ? 'Checking...' : 'Re-Verify Saved Settings',
+                        onClick: function () { checkSavedServerStatus(true); }
+                      })
+                    ])
+                  ])
+                );
+              }
+
+              // STEP 1: Test & Initialize MariaDB / MySQL
+              var mysqlResultBox = null;
+              if (state.mysqlCheck) {
+                var mc = state.mysqlCheck;
+                var boxClass = mc.level === 'ok' ? 'fc-status-ok' : mc.level === 'err' ? 'fc-status-err' : 'fc-banner';
+                mysqlResultBox = el('div', { className: boxClass, style: 'display:block;margin-top:12px;' }, [
+                  el('div', { style: 'font-weight:700;', text: mc.title }),
+                  mc.detail ? el('div', { style: 'margin-top:4px;', text: mc.detail }) : null,
+                  mc.lanUrl
+                    ? el('div', { className: 'fc-row' }, [
+                        el('a', { href: mc.lanUrl, className: 'fc-btn fc-btn-primary', text: 'Open via Local LAN (' + mc.lanUrl + ') →' })
+                      ])
+                    : null,
+                  mc.cli ? el('pre', { className: 'fc-pre', style: 'margin-top:8px;', text: mc.cli }) : null
+                ]);
+              }
+
+              var step1Status = (state.step1Done || isServerReady) ? 'Step 1 · Done ✓' : 'Step 1 of 3';
+              children.push(
+                el('div', { className: 'fc-card' }, [
+                  el('div', { className: 'fc-step-head' }, [
+                    el('h2', { text: 'Step 1 — Connect & Initialize MariaDB / MySQL' }),
+                    el('span', { className: 'fc-step-tag' + ((state.step1Done || isServerReady) ? ' done' : ''), text: step1Status })
+                  ]),
+                  el('p', { className: 'fc-muted', text: 'Enter your MariaDB/MySQL details and click Test Connection, then Create & Initialize Database (QNAP MariaDB 10 uses port 3307; standard MySQL uses 3306).' }),
+                  el('div', { className: 'fc-grid' }, [
+                    el('div', { className: 'fc-field' }, [
+                      el('label', { text: 'Database Host' }),
+                      el('input', { className: 'fc-input fc-mono', value: state.cfgMysqlHost, onInput: function (e) { state.cfgMysqlHost = e.target.value; syncPreviews(); } })
+                    ]),
+                    el('div', { className: 'fc-field' }, [
+                      el('label', { text: 'Port (QNAP MariaDB = 3307)' }),
+                      el('div', { style: 'display:flex;gap:6px;' }, [
+                        el('input', { className: 'fc-input fc-mono', value: state.cfgMysqlPort, onInput: function (e) { state.cfgMysqlPort = e.target.value; syncPreviews(); } }),
+                        el('button', { type: 'button', className: 'fc-btn', text: '3307', onClick: function () { state.cfgMysqlPort = '3307'; render(); } }),
+                        el('button', { type: 'button', className: 'fc-btn', text: '3306', onClick: function () { state.cfgMysqlPort = '3306'; render(); } })
+                      ])
+                    ]),
+                    el('div', { className: 'fc-field' }, [
+                      el('label', { text: 'Database Name' }),
+                      el('input', { className: 'fc-input fc-mono', value: state.cfgMysqlDb, onInput: function (e) { state.cfgMysqlDb = e.target.value; syncPreviews(); } })
+                    ]),
+                    el('div', { className: 'fc-field' }, [
+                      el('label', { text: 'Username' }),
+                      el('input', { className: 'fc-input fc-mono', value: state.cfgMysqlUser, onInput: function (e) { state.cfgMysqlUser = e.target.value; syncPreviews(); } })
+                    ]),
+                    el('div', { className: 'fc-field' }, [
+                      el('label', { text: isServerReady ? 'Password (saved in foodcraft.config.php)' : 'Password (for testing — not saved in downloads)' }),
+                      el('div', { style: 'display:flex;gap:6px;' }, [
+                        el('input', {
+                          type: state.showMysqlPassword ? 'text' : 'password',
+                          autocomplete: 'off',
+                          placeholder: isServerReady ? 'Leave blank to use saved server config' : 'Enter MariaDB/MySQL password',
+                          className: 'fc-input fc-mono',
+                          value: state.cfgMysqlPassword,
+                          onInput: function (e) { state.cfgMysqlPassword = e.target.value; }
+                        }),
+                        el('button', {
+                          type: 'button',
+                          className: 'fc-btn',
+                          text: state.showMysqlPassword ? 'Hide' : 'Show',
+                          onClick: function () { state.showMysqlPassword = !state.showMysqlPassword; render(); }
+                        })
+                      ])
+                    ])
+                  ]),
+                  el('div', { className: 'fc-row' }, [
+                    el('button', {
+                      type: 'button',
+                      className: 'fc-btn fc-btn-primary',
+                      text: '1. Test Connection',
+                      onClick: function () { runMysqlAction('test'); }
+                    }),
+                    el('button', {
+                      type: 'button',
+                      className: 'fc-btn',
+                      text: '2. Create & Initialize Database',
+                      onClick: function () { runMysqlAction('init_schema'); }
+                    })
+                  ]),
+                  mysqlResultBox
+                ])
+              );
+
+              // STEP 2: Save foodcraft.config.php on the server so settings stay permanent
+              var step2Status = isServerReady ? 'Step 2 · Saved & Active ✓' : (st.configFound ? 'Step 2 · File Found (Needs Attention)' : 'Step 2 of 3 · Required to Save Settings');
+              var step2Feedback = null;
+              if (st.error && !st.lanRequired) {
+                step2Feedback = el('div', { className: 'fc-status-err', style: 'margin-top:12px;' }, [
+                  el('strong', { text: 'Config Check: ' }),
+                  document.createTextNode(st.error)
+                ]);
+              } else if (st.configFound && !isServerReady && st.message) {
+                step2Feedback = el('div', { className: 'fc-banner', style: 'margin-top:12px;' }, [
+                  document.createTextNode(st.message)
+                ]);
+              }
+
+              children.push(
+                el('div', { className: 'fc-card' }, [
+                  el('div', { className: 'fc-step-head' }, [
+                    el('h2', { text: 'Step 2 — Save Configuration File on Your Server (Stays Configured)' }),
+                    el('span', { className: 'fc-step-tag' + (isServerReady ? ' done' : ''), text: step2Status })
+                  ]),
+                  el('p', {
+                    className: 'fc-muted',
+                    text: 'To keep FoodCraft permanently configured (without uploading your password to GitHub), create this file on your server, replace PASTE_YOUR_PASSWORD_HERE with your MariaDB password, and save it in the exact path below:'
+                  }),
+                  el('div', { className: 'fc-path-box', text: 'Save as: ' + expectedPath }),
+                  phpConfigPre,
+                  el('div', { className: 'fc-row' }, [
+                    el('button', {
+                      type: 'button',
+                      className: 'fc-btn',
+                      text: 'Download foodcraft.config.php',
+                      onClick: function () {
+                        downloadFile('foodcraft.config.php', buildPhpConfigText(), 'application/x-httpd-php;charset=utf-8');
+                        state.notice = 'Downloaded foodcraft.config.php — edit PASTE_YOUR_PASSWORD_HERE, upload it to ' + expectedPath + ', then click "Verify Saved Server Config".';
+                        render();
+                      }
+                    }),
+                    el('button', {
+                      type: 'button',
+                      className: 'fc-btn',
+                      text: state.copiedCfg ? 'Copied ✓' : 'Copy File Contents',
+                      onClick: function () {
+                        copyText(buildPhpConfigText(), function (ok) {
+                          state.copiedCfg = ok;
+                          render();
+                          setTimeout(function () { state.copiedCfg = false; render(); }, 2000);
+                        });
+                      }
+                    }),
+                    el('button', {
+                      type: 'button',
+                      className: 'fc-btn fc-btn-primary',
+                      text: state.checkingStatus ? 'Verifying Server File...' : '3. I Saved It — Verify Server Config Now',
+                      onClick: function () { checkSavedServerStatus(true); }
+                    })
+                  ]),
+                  step2Feedback
+                ])
+              );
+
+              // STEP 3: Clear Final Checklist & Go Back to Home Page
+              children.push(
+                el('div', { className: 'fc-card' + (isServerReady ? ' fc-card-ok' : '') }, [
+                  el('div', { className: 'fc-step-head' }, [
+                    el('h2', { text: isServerReady ? 'Step 3 — Ready! Go Back to Home Page' : 'Step 3 — What FoodCraft Is Waiting For' }),
+                    el('span', { className: 'fc-step-tag' + (isServerReady ? ' done' : ''), text: isServerReady ? 'All Done ✓' : 'Waiting on Step 2' })
+                  ]),
+                  el('ul', { className: 'fc-checklist' }, [
+                    el('li', { text: ((state.step1Done || isServerReady) ? '✓ ' : '○ ') + 'Step 1: MariaDB/MySQL connected & 11 FoodCraft tables initialized (' + state.cfgMysqlHost + ':' + state.cfgMysqlPort + '/' + state.cfgMysqlDb + ')' }),
+                    el('li', { text: (isServerReady ? '✓ ' : '○ ') + 'Step 2: foodcraft.config.php saved on server at ' + expectedPath + ' with your password' }),
+                    el('li', { text: (isServerReady ? '✓ ' : '○ ') + 'Step 3: Server verified — safe to go back to Home Page and use FoodCraft!' })
+                  ]),
+                  el('div', { className: 'fc-row' }, [
+                    el('button', {
+                      type: 'button',
+                      className: isServerReady ? 'fc-btn fc-btn-primary' : 'fc-btn',
+                      text: isServerReady ? 'Launch Full FoodCraft App (Claim Owner, People & AI) →' : '← Back to Home Page (Local Browser Vault)',
+                      onClick: function () {
+                        if (isServerReady) {
+                          launchFullFoodCraftApp().catch(function (err) {
+                            state.notice = 'Could not load foodcraft-app.js: ' + (err && err.message ? err.message : 'Make sure foodcraft-app.js and foodcraft-app.css are uploaded beside index.html.');
+                            render();
+                          });
+                        } else {
+                          state.tab = 'vault';
+                          refreshRecipes();
+                        }
+                      }
+                    })
+                  ])
+                ])
+              );
+
+              // ADVANCED / OPTIONAL ACCORDION (Keeps main setup screen super clean!)
+              var advBody = el('div', { style: 'margin-top:14px;' }, [
+                el('div', { className: 'fc-grid' }, [
+                  el('div', { className: 'fc-field' }, [
+                    el('label', { text: 'Data Directory (Node.js / Docker)' }),
+                    el('input', { className: 'fc-input fc-mono', value: state.cfgDataDir, onInput: function (e) { state.cfgDataDir = e.target.value; syncPreviews(); } })
+                  ]),
+                  el('div', { className: 'fc-field' }, [
+                    el('label', { text: 'Server Host / Domain' }),
+                    el('input', { className: 'fc-input fc-mono', value: state.cfgHost, onInput: function (e) { state.cfgHost = e.target.value; syncPreviews(); } })
+                  ]),
+                  el('div', { className: 'fc-field' }, [
+                    el('label', { text: 'Node / Docker DB Engine (.env)' }),
+                    el('select', {
+                      className: 'fc-select',
+                      onChange: function (e) { state.cfgDbEngine = e.target.value; syncPreviews(); }
+                    }, [
+                      el('option', { value: 'mysql', text: 'MySQL 8 / MariaDB 10.6+', selected: state.cfgDbEngine === 'mysql' ? 'selected' : null }),
+                      el('option', { value: 'sqlite', text: 'SQLite + FTS5 (Built-in)', selected: state.cfgDbEngine === 'sqlite' ? 'selected' : null })
+                    ])
+                  ])
+                ]),
+                el('div', { className: 'fc-row' }, [
+                  el('button', { type: 'button', className: 'fc-btn', text: 'Check Configuration Paths', onClick: runPathCheck }),
+                  el('button', { type: 'button', className: 'fc-btn', text: 'Download .env (Node / Docker)', onClick: function () { downloadFile('.env', buildEnvText()); } }),
+                  el('button', { type: 'button', className: 'fc-btn', text: 'Download docker-compose.yml', onClick: function () { downloadFile('docker-compose.yml', buildComposeText(), 'text/yaml;charset=utf-8'); } })
+                ]),
+                state.pathCheck
+                  ? el('div', { className: 'fc-card', style: 'margin-top:12px;background:var(--fc-subtle);' }, [
+                      el('div', { style: 'font-size:12px;font-weight:700;', text: state.pathCheck.summary }),
+                      el('div', { className: 'fc-grid' }, (state.pathCheck.items || []).map(function (it) {
+                        var badge = it.status === 'ok' ? '[OK] ' : it.status === 'auto_create' ? '[AUTO-CREATE] ' : it.status === 'warn' ? '[NOTE] ' : '[CHECK] ';
+                        return el('div', { className: 'fc-recipe', style: 'background:var(--fc-card);padding:10px;' }, [
+                          el('div', { style: 'font-size:12px;font-weight:700;', text: badge + it.label }),
+                          el('div', { className: 'fc-meta', text: it.path }),
+                          el('p', { text: it.detail })
+                        ]);
+                      }))
+                    ])
+                  : null,
+                el('h3', { style: 'margin:16px 0 6px;font-size:14px;', text: 'Optional: Connect to Full Node.js / Docker Server (Port 3000)' }),
+                el('div', { className: 'fc-row', style: 'margin-top:6px;' }, [
+                  el('input', {
+                    type: 'text',
+                    className: 'fc-input fc-mono',
+                    style: 'max-width:340px',
+                    value: state.serverUrl,
+                    onInput: function (e) { state.serverUrl = e.target.value; }
+                  }),
+                  el('button', { type: 'button', className: 'fc-btn', text: 'Check Port 3000 Server', onClick: testServerUrl }),
+                  el('button', { type: 'button', className: 'fc-btn', text: 'Use 192.168.43.8:3000', onClick: function () { state.serverUrl = 'http://192.168.43.8:3000'; render(); } })
+                ]),
+                state.serverCheck
+                  ? el('div', { className: state.serverCheck.ok ? 'fc-status-ok' : 'fc-status-err' }, [
+                      el('span', { text: state.serverCheck.msg }),
+                      state.serverCheck.ok
+                        ? el('a', { href: state.serverCheck.url, className: 'fc-btn fc-btn-primary', text: 'Open Full FoodCraft Server →' })
+                        : null
+                    ])
+                  : null,
+                envPre
+              ]);
+
+              var advDetails = el('details', { className: 'fc-details' }, [
+                el('summary', null, [
+                  el('span', { text: 'Advanced Tools: Path Checker, Docker Compose, .env & Node.js Port 3000' }),
+                  el('span', { className: 'fc-badge', text: 'Click to expand' })
+                ]),
+                advBody
+              ]);
+              if (state.pathCheck || state.serverCheck) {
+                advDetails.setAttribute('open', 'open');
+              }
+              children.push(advDetails);
+            }
+
+            root.appendChild(el('div', { className: 'fc-wrap' }, children));
+            if (wasSearchFocused) {
+              var restored = document.getElementById('fc-vault-search');
+              if (restored) {
+                restored.focus();
+                if (caretPos !== null && restored.setSelectionRange) {
+                  try { restored.setSelectionRange(caretPos, caretPos); } catch (e) {}
+                }
+              }
+            }
+          }
+
+          // Boot: first load local recipes quickly, then automatically check saved server config (`foodcraft.config.php`)
+          loadLocalRecipes().then(function (items) {
+            state.recipes = items;
+            state.totalRecipes = items.length;
+            render();
+            return checkSavedServerStatus(false);
+          });
+        }
+
+        function scheduleFallback() {
+          if (window.location.protocol === 'file:') {
+            setTimeout(function () { bootFallback('vault'); }, 50);
+          } else {
+            setTimeout(function () {
+              if (!shouldBootFallback()) return;
+              postPhpApi({ action: 'status' })
+                .then(function (resp) {
+                  if (!shouldBootFallback()) return;
+                  if (resp.parsed && resp.parsed.ready) {
+                    launchFullFoodCraftApp().catch(function () {
+                      bootFallback('server');
+                    });
+                    return;
+                  }
+                  if (resp.parsed && resp.parsed.ok && !resp.parsed.ready) {
+                    bootFallback('server');
+                    return;
+                  }
+                  bootFallback('vault');
+                })
+                .catch(function () {
+                  bootFallback('vault');
+                });
+            }, 800);
+          }
+        }
+
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', scheduleFallback);
+        } else {
+          scheduleFallback();
+        }
+      })();
+    </script>
+  </body>
+</html>
