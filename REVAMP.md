@@ -52,7 +52,7 @@ become a native Craft app built on the same shared parts as ContactsCraft, ICalC
 
 ## 2. To add: what you asked for
 
-### What can I make? (from your pantry and diet)
+### What can I make? (from your pantry and diet): first version built 2026-12-04
 - [ ] **My pantry**: a list you type in or pick from (with LibraryCraft spelling and plurals). It can later be filled
       by barcode scan (BarcodeCraft) and InventoryCraft.
 - [ ] **Search the real 2.2 million recipes.** Today the no-AI answer is a fixed template with your pantry words filled
@@ -64,7 +64,7 @@ become a native Craft app built on the same shared parts as ContactsCraft, ICalC
 - [ ] The diet filter is applied first (below), and the time limit and cuisine work as filters.
 - [ ] Each result has buttons: Add missing items to the shopping list, Make it fit my diet, Add to plan.
 
-### Make it fit (any recipe to vegan, vegetarian or any restriction)
+### Make it fit (any recipe to vegan, vegetarian or any restriction): built 2026-12-04
 - [ ] **A diet rules file** (data, editable under Manage) has two parts:
       - **Ingredient classes:** meat, poultry, fish, shellfish, dairy, egg, honey, gluten, nuts, peanuts, soy, pork,
         alcohol, added sugar, high-carb…
@@ -136,11 +136,11 @@ Done:
 - [x] Totals, A–Z counts and the category summary are cached for 10 minutes and cleared on every change
       (summary: 2.3 s → 9 ms).
 
-Next (an owner job under Manage › Database › Speed up: runs in small resumable chunks, never one huge ALTER):
-- [ ] `title_key` (lowercase, trimmed first 64 characters) with a full index: A–Z and title sorting straight from
+Built 2026-12-04 (the owner runs it under Manage › Speed up: runs in small resumable chunks, never one huge ALTER):
+- [x] `title_key` (lowercase, trimmed first 64 characters) with a full index: A–Z and title sorting straight from
       the index (today every page sorts all visible rows).
-- [ ] `first_letter CHAR(1)` with an index (visibility, first_letter): the A–Z bar with no function per row.
-- [ ] **Ingredient CRC index** `recipe_words(word_crc INT UNSIGNED, recipe_id)`: CRC32 of every normalised
+- [x] `first_letter CHAR(1)` with an index (visibility, first_letter): the A–Z bar with no function per row.
+- [x] **Ingredient CRC index** `recipe_words(word_crc INT UNSIGNED, recipe_id)`: CRC32 of every normalised
       ingredient word (plural, synonyms from LibraryCraft), and `ingredient_count` per recipe. "What can I make?"
       becomes one indexed lookup: count the pantry CRCs per recipe, so "you have 7 of 9".
 - [ ] Copies: group by `ingredient_hash` + `title_hash` (indexes exist) → "Remove copies" and one card per recipe.
