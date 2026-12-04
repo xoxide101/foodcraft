@@ -124,3 +124,31 @@ become a native Craft app built on the same shared parts as ContactsCraft, ICalC
 3. **What can I make?** (pantry + diet over the real recipes).
 4. **Meal plan** + shopping list.
 5. Nutrition, scale, cook mode and the rest of section 3.
+
+## Speed (user, 2026-12-04: "improve performance… your decision"; "create indexes and better search methods, hash and crc")
+
+Measured 2026-12-04 (guest): search 3.5 s, category summary 2.3 s, status 1.3 s, plain list 0.2 s.
+Cause: searches were `LIKE '%word%'` over five text columns of 2.2M rows, and every request recounted totals and A–Z.
+
+Done:
+- [x] Search uses the FULLTEXT index (`+word*`) when many recipes are visible (the owner). For a guest, who sees only
+      a few, the visibility index stays faster, so the old way is kept there. `?like=1` forces the old way.
+- [x] Totals, A–Z counts and the category summary are cached for 10 minutes and cleared on every change
+      (summary: 2.3 s → 9 ms).
+
+Next (an owner job under Manage › Database › Speed up: runs in small resumable chunks, never one huge ALTER):
+- [ ] `title_key` (lowercase, trimmed first 64 characters) with a full index: A–Z and title sorting straight from
+      the index (today every page sorts all visible rows).
+- [ ] `first_letter CHAR(1)` with an index (visibility, first_letter): the A–Z bar with no function per row.
+- [ ] **Ingredient CRC index** `recipe_words(word_crc INT UNSIGNED, recipe_id)`: CRC32 of every normalised
+      ingredient word (plural, synonyms from LibraryCraft), and `ingredient_count` per recipe. "What can I make?"
+      becomes one indexed lookup: count the pantry CRCs per recipe, so "you have 7 of 9".
+- [ ] Copies: group by `ingredient_hash` + `title_hash` (indexes exist) → "Remove copies" and one card per recipe.
+- [ ] Turbo shows "active" since 2026-12-02 (from the RecipeNLG import): finish it under Manage.
+
+Containers (decision): measure first; the query fixes above are the big win and cost nothing. If .8's 2 threads
+are still the limit after that, move the database to a MariaDB container on one of the 16-thread VMs (.59 / .198,
+on hold today) in Container Station, with three parts:
+- **db:** MariaDB with a larger buffer pool (most of the 8 GB).
+- **worker:** imports, index jobs and the CRC builder, so they never slow the pages.
+- **serving:** stays on .8: the PHP pages, pointed at the new database.

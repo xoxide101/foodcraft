@@ -1540,6 +1540,51 @@ if ($route === '/api/config/ai/test' && $method === 'POST') {
 // 4. RECIPES EXPLORER, CRUD, SHARING & CATEGORIZATION
 // ============================================================================
 
+// --- Speed (Craft revamp, 2026-12-04) ---------------------------------------
+// Searches use the FULLTEXT index (ft_recipes_search) instead of LIKE '%word%' over 2.2M rows; counts that need a
+// full pass (totals, A–Z letters, category summary) are kept for 10 minutes in a small file cache and dropped
+// whenever recipes change (any POST/PUT/PATCH/DELETE under /api/recipes, /api/import, /api/local).
+function fc_has_fulltext(PDO $pdo): bool {
+    static $has = null;
+    if ($has !== null) return $has;
+    try {
+        $st = $pdo->query("SHOW INDEX FROM recipes WHERE Key_name = 'ft_recipes_search'");
+        $has = (bool)$st->fetch();
+    } catch (Throwable $e) { $has = false; }
+    return $has;
+}
+// "garlic lemon spinach" → "+garlic* +lemon* +spinach*" (every word, and words that start with it).
+// Words under 3 letters can't be in the index; they are left for the LIKE check.
+function fc_fulltext_terms(string $q, array &$short): string {
+    $out = [];
+    foreach (preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($q)) as $w) {
+        if ($w === '') continue;
+        if (mb_strlen($w) < 3) { $short[] = $w; continue; }
+        $out[] = '+' . $w . '*';
+    }
+    return implode(' ', $out);
+}
+function fc_cache_dir(): string {
+    $d = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'foodcraft-cache';
+    if (!is_dir($d)) @mkdir($d, 0775, true);
+    return $d;
+}
+function fc_cache_get(string $key, int $ttl = 600) {
+    $f = fc_cache_dir() . DIRECTORY_SEPARATOR . md5($key) . '.json';
+    if (!is_file($f) || (time() - filemtime($f)) > $ttl) return null;
+    $v = json_decode((string)@file_get_contents($f), true);
+    return $v === null ? null : $v;
+}
+function fc_cache_put(string $key, $value): void {
+    @file_put_contents(fc_cache_dir() . DIRECTORY_SEPARATOR . md5($key) . '.json', json_encode($value), LOCK_EX);
+}
+function fc_cache_clear(): void {
+    foreach (glob(fc_cache_dir() . DIRECTORY_SEPARATOR . '*.json') ?: [] as $f) @unlink($f);
+}
+if ($method !== 'GET' && preg_match('#^/api/(recipes|import|local|collections|taxonomy|source-lists)#', $route)) {
+    fc_cache_clear();
+}
+
 if ($route === '/api/recipes' && $method === 'GET') {
     $scope = (string)($_GET['scope'] ?? 'all');
     $q = trim((string)($_GET['q'] ?? ''));
@@ -1571,16 +1616,53 @@ if ($route === '/api/recipes' && $method === 'GET') {
         $params[] = $uid;
     }
 
-    if ($q !== '') {
-        $like = '%' . $q . '%';
-        $clauses[] = '(r.title LIKE ? OR r.description LIKE ? OR r.cuisine LIKE ? OR r.ingredients_text LIKE ? OR r.lifestyle_tags_text LIKE ?)';
-        array_push($params, $like, $like, $like, $like, $like);
+    // Search words and "must include" words go through the FULLTEXT index when it is there (fast); LIKE otherwise.
+    // ...but only when many recipes are visible: a guest sees a few public ones, and the visibility index finds
+    // those at once, while MATCH would first gather every match among all 2.2M rows.
+    $visWhere = implode(' AND ', $clauses);
+    $visKey = 'vis|' . $visWhere . '|' . json_encode($params);
+    $visCount = fc_cache_get($visKey);
+    if (!is_int($visCount)) {
+        $vs = $pdo->prepare("SELECT COUNT(*) AS c FROM recipes r WHERE {$visWhere}");
+        $vs->execute($params);
+        $visCount = (int)($vs->fetch()['c'] ?? 0);
+        fc_cache_put($visKey, $visCount);
     }
-    if ($include !== '') {
-        foreach (array_filter(array_map('trim', explode(',', $include))) as $term) {
-            $clauses[] = '(r.ingredients_text LIKE ? OR r.title LIKE ?)';
-            $params[] = '%' . $term . '%';
-            $params[] = '%' . $term . '%';
+    $useFt = fc_has_fulltext($pdo) && empty($_GET['like']) && $visCount > 20000;
+    $ftShort = [];
+    $ftQuery = '';
+    if ($useFt) {
+        if ($q !== '') $ftQuery .= ' ' . fc_fulltext_terms($q, $ftShort);
+        if ($include !== '') {
+            foreach (array_filter(array_map('trim', explode(',', $include))) as $term) {
+                $sub = [];
+                $t = fc_fulltext_terms($term, $sub);
+                if ($t !== '') $ftQuery .= ' ' . (strpos($term, ' ') !== false ? '+(' . str_replace('+', '', $t) . ')' : $t);
+                foreach ($sub as $s) $ftShort[] = $s;
+            }
+        }
+        $ftQuery = trim($ftQuery);
+        if ($ftQuery !== '') {
+            $clauses[] = 'MATCH(r.title, r.description, r.cuisine, r.ingredients_text, r.lifestyle_tags_text) AGAINST (? IN BOOLEAN MODE)';
+            $params[] = $ftQuery;
+        }
+        foreach ($ftShort as $s) {
+            $clauses[] = '(r.title LIKE ? OR r.ingredients_text LIKE ?)';
+            $params[] = '%' . $s . '%';
+            $params[] = '%' . $s . '%';
+        }
+    } else {
+        if ($q !== '') {
+            $like = '%' . $q . '%';
+            $clauses[] = '(r.title LIKE ? OR r.description LIKE ? OR r.cuisine LIKE ? OR r.ingredients_text LIKE ? OR r.lifestyle_tags_text LIKE ?)';
+            array_push($params, $like, $like, $like, $like, $like);
+        }
+        if ($include !== '') {
+            foreach (array_filter(array_map('trim', explode(',', $include))) as $term) {
+                $clauses[] = '(r.ingredients_text LIKE ? OR r.title LIKE ?)';
+                $params[] = '%' . $term . '%';
+                $params[] = '%' . $term . '%';
+            }
         }
     }
     if ($exclude !== '') {
@@ -1621,30 +1703,41 @@ if ($route === '/api/recipes' && $method === 'GET') {
 
     // Compute A-Z letterCounts BEFORE applying startsWith filter
     $baseWhere = implode(' AND ', $clauses);
-    $lcStmt = $pdo->prepare(
-        "SELECT CASE
-            WHEN UPPER(LEFT(TRIM(r.title), 1)) REGEXP '^[A-Z]$' THEN UPPER(LEFT(TRIM(r.title), 1))
-            ELSE '0-9'
-         END AS ltr, COUNT(*) AS cnt
-         FROM recipes r WHERE {$baseWhere} GROUP BY ltr"
-    );
-    $lcStmt->execute($params);
-    $letterCounts = [];
-    foreach ($lcStmt->fetchAll() as $lr) {
-        $letterCounts[(string)$lr['ltr']] = (int)$lr['cnt'];
+    $cacheBase = 'lc|' . $baseWhere . '|' . json_encode($params);
+    $letterCounts = fc_cache_get($cacheBase);
+    if (!is_array($letterCounts)) {
+        $lcStmt = $pdo->prepare(
+            "SELECT CASE
+                WHEN UPPER(LEFT(TRIM(r.title), 1)) REGEXP '^[A-Z]$' THEN UPPER(LEFT(TRIM(r.title), 1))
+                ELSE '0-9'
+             END AS ltr, COUNT(*) AS cnt
+             FROM recipes r WHERE {$baseWhere} GROUP BY ltr"
+        );
+        $lcStmt->execute($params);
+        $letterCounts = [];
+        foreach ($lcStmt->fetchAll() as $lr) {
+            $letterCounts[(string)$lr['ltr']] = (int)$lr['cnt'];
+        }
+        fc_cache_put($cacheBase, $letterCounts);
     }
 
     if ($startsWith === '0-9') {
-        $clauses[] = "UPPER(LEFT(TRIM(r.title), 1)) NOT REGEXP '^[A-Z]$'";
+        $clauses[] = "UPPER(LEFT(TRIM(r.title), 1)) NOT REGEXP '^[A-Z]$'";   // few titles; the slow way is fine here
     } elseif (preg_match('/^[A-Z]$/', $startsWith) === 1) {
+        // (LIKE 'B%' would walk idx_recipes_title through every B title even when only a few are visible; the
+        //  letter index this needs is the title_key column the speed-up job adds)
         $clauses[] = 'UPPER(LEFT(TRIM(r.title), 1)) = ?';
         $params[] = $startsWith;
     }
 
     $whereSql = implode(' AND ', $clauses);
-    $cntStmt = $pdo->prepare("SELECT COUNT(*) AS c FROM recipes r WHERE {$whereSql}");
-    $cntStmt->execute($params);
-    $total = (int)($cntStmt->fetch()['c'] ?? 0);
+    if ($startsWith === '' ) {
+        $total = array_sum($letterCounts);           // the same rows, already counted per letter
+    } elseif (isset($letterCounts[$startsWith])) {
+        $total = (int)$letterCounts[$startsWith];
+    } else {
+        $total = 0;
+    }
 
     $orderMap = [
         'title_asc' => 'r.title ASC, r.id DESC',
@@ -1680,11 +1773,16 @@ if ($route === '/api/recipes' && $method === 'GET') {
 if ($route === '/api/categories/summary' && $method === 'GET') {
     $params = [];
     $where = api_visibility_where($currentUser, $params);
-    $stmt = $pdo->prepare("SELECT r.category, r.subcategory, COUNT(*) AS count FROM recipes r WHERE {$where} GROUP BY r.category, r.subcategory ORDER BY count DESC, r.category ASC");
-    $stmt->execute($params);
-    $cats = array_map(function ($r) {
-        return ['category' => (string)$r['category'], 'subcategory' => (string)$r['subcategory'], 'count' => (int)$r['count']];
-    }, $stmt->fetchAll());
+    $ck = 'cats|' . $where . '|' . json_encode($params);
+    $cats = fc_cache_get($ck);
+    if (!is_array($cats)) {
+        $stmt = $pdo->prepare("SELECT r.category, r.subcategory, COUNT(*) AS count FROM recipes r WHERE {$where} GROUP BY r.category, r.subcategory ORDER BY count DESC, r.category ASC");
+        $stmt->execute($params);
+        $cats = array_map(function ($r) {
+            return ['category' => (string)$r['category'], 'subcategory' => (string)$r['subcategory'], 'count' => (int)$r['count']];
+        }, $stmt->fetchAll());
+        fc_cache_put($ck, $cats);
+    }
     api_json(['categories' => $cats]);
 }
 
