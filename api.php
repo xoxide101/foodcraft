@@ -891,6 +891,57 @@ $sessionSecret = api_get_session_secret($pdo, $cfg);
 $tokenUid = api_verify_token(api_get_bearer_token(), $sessionSecret);
 $currentUser = $tokenUid ? api_get_user_by_id($pdo, $tokenUid) : null;
 
+// ---- the Craft account (one user ID and password for every Craft app, kept by AccountCraft). The page sends its login as
+// x-craft-token; we ask AccountCraft who that is (cached a minute) and link the person to a FoodCraft user row by their
+// Craft id (users.craft_id). The Craft owner (main site admin) is FoodCraft's owner; others get the right set for them
+// in AccountCraft › People › Apps (Member, or Admin = the owner's powers). FoodCraft's own logins keep working.
+function fc_craft_account_url(): string {
+    $dir = rtrim(strtr(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), chr(92), '/'), '/');          // /craft/foodcraft
+    return rtrim(strtr(dirname($dir), chr(92), '/'), '/') . '/accountcraft/account.php';
+}
+function fc_craft_user(): ?array {
+    $tok = (string)($_SERVER['HTTP_X_CRAFT_TOKEN'] ?? '');
+    if (!preg_match('/^[a-f0-9]{64}$/', $tok)) return null;
+    $dir = sys_get_temp_dir() . '/foodcraft-acct'; $f = "$dir/" . hash('sha256', $tok) . '.json';
+    if (is_file($f) && filemtime($f) > time() - 60) { $u = json_decode((string)file_get_contents($f), true); return is_array($u) && $u ? $u : null; }
+    $url = fc_craft_account_url();
+    $ctx = stream_context_create(['http' => ['method' => 'GET', 'timeout' => 4, 'ignore_errors' => true, 'header' => "x-craft-token: $tok\r\nHost: " . ($_SERVER['HTTP_HOST'] ?? 'localhost') . "\r\n"]]);
+    $j = json_decode((string)@file_get_contents('http://127.0.0.1:' . ($_SERVER['SERVER_PORT'] ?? 80) . "$url/api/me", false, $ctx), true);
+    $u = is_array($j) && isset($j['user']['id']) && ($j['user']['status'] ?? '') === 'active' ? $j['user'] : null;
+    if (!is_dir($dir)) @mkdir($dir, 0700, true);
+    @file_put_contents($f, json_encode($u ?: false));
+    if (mt_rand(1, 50) === 1) foreach ((array)glob("$dir/*.json") as $g) if (filemtime($g) < time() - 3600) @unlink($g);
+    return $u;
+}
+function fc_craft_link(PDO $pdo, array $c): ?array {
+    $apps = $c['apps'] ?? null;                                  // null = every app
+    if (is_array($apps) && !in_array('foodcraft', $apps, true)) return null;
+    try { $pdo->query('SELECT craft_id FROM users LIMIT 0'); }
+    catch (Throwable $e) { $pdo->exec('ALTER TABLE users ADD COLUMN craft_id VARCHAR(40) NULL, ADD UNIQUE KEY uq_users_craft (craft_id)'); }
+    $cid = (string)$c['id']; $name = (string)($c['name'] ?? ''); $display = (string)($c['display'] ?? $name);
+    $st = $pdo->prepare('SELECT id FROM users WHERE craft_id = ? LIMIT 1'); $st->execute([$cid]); $id = (int)($st->fetchColumn() ?: 0);
+    if (!$id && ($c['role'] ?? '') === 'owner') {                // the main site admin is FoodCraft's owner: link the owner row
+        $o = $pdo->query("SELECT id FROM users WHERE role = 'owner' AND craft_id IS NULL ORDER BY id ASC LIMIT 1")->fetchColumn();
+        if ($o) { $id = (int)$o; $pdo->prepare('UPDATE users SET craft_id = ?, claimed = 1 WHERE id = ?')->execute([$cid, $id]); }
+    }
+    if (!$id) {                                                  // first visit: a FoodCraft member row, signed in only through the Craft account
+        $taken = function (string $col, string $v) use ($pdo): bool { $q = $pdo->prepare("SELECT 1 FROM users WHERE LOWER($col) = ? LIMIT 1"); $q->execute([strtolower($v)]); return (bool)$q->fetchColumn(); };
+        $uname = $name !== '' ? $name : $cid; if ($taken('username', $uname)) $uname = substr($uname, 0, 70) . '-craft';
+        if ($taken('username', $uname)) $uname = 'craft-' . $cid;
+        $email = (string)($c['email'] ?? ''); if ($email === '' || $taken('email', $email)) $email = $cid . '@craft.invalid';
+        $pdo->prepare("INSERT INTO users (username, display_name, email, role, password_hash, password_salt, claimed, lifestyle_preferences_json, craft_id) VALUES (?, ?, ?, 'member', NULL, 'craft', 1, '[]', ?)")
+            ->execute([$uname, $display, $email, $cid]);
+        $id = (int)$pdo->lastInsertId();
+    }
+    $user = api_get_user_by_id($pdo, $id);
+    if (!$user) return null;
+    $right = (string)(((array)($c['approles'] ?? []))['foodcraft'] ?? 'member');
+    if (($c['role'] ?? '') === 'owner' || $right === 'admin') $user['role'] = 'owner';
+    $user['craft'] = ['id' => $cid, 'name' => $name, 'right' => $user['role'] === 'owner' ? 'admin' : 'member'];
+    return $user;
+}
+if (!$currentUser) { try { $cu = fc_craft_user(); if ($cu) $currentUser = fc_craft_link($pdo, $cu); } catch (Throwable $e) { $currentUser = null; } }
+
 function api_require_auth(?array $user): array {
     if (!$user) {
         api_json(['error' => 'Please sign in or claim your Owner account first.'], 401);

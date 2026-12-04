@@ -91,6 +91,12 @@ function clearNode(node) {
 
 // --- API Client (In-Memory Token Only) ---
 let authToken = null;
+// The Craft account (one user ID and password for every Craft app, AccountCraft): when you are logged in there and not
+// signed in with an older FoodCraft account, every call carries that login as x-craft-token (it lasts across reloads).
+function craftLoggedIn() { return !!(window.CraftAccount && window.CraftAccount.user && window.CraftAccount.user()); }
+function craftToken() {
+  try { if (!craftLoggedIn()) return ''; const c = JSON.parse(localStorage.getItem('craft-account') || 'null'); return (c && c.token) || ''; } catch { return ''; }
+}
 
 function resolveApiUrl(path) {
   const qIdx = path.indexOf('?');
@@ -102,6 +108,7 @@ function resolveApiUrl(path) {
 async function apiRequest(path, options = {}) {
   const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
   if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
+  else { const ct = craftToken(); if (ct) headers['x-craft-token'] = ct; }
   const res = await fetch(resolveApiUrl(path), {
     method: options.method || 'GET',
     headers,
@@ -969,11 +976,22 @@ export function mountFoodCraftApp(rootEl, options = {}) {
   }
 
   function signOut() {
+    const viaCraft = !authToken && state.user && state.user.craft;
     authToken = null;
     state.user = null;
     state.users = [];
+    if (viaCraft && window.CraftAccount && window.CraftAccount.logout) { window.CraftAccount.logout(); return; }   // the craft-account event refreshes
     refreshAll().then(() => showToast('Signed out — browsing as Guest.'));
   }
+  // logging in or out of the Craft account (here or in another Craft tab) changes who you are here too
+  let craftWho = '';
+  const craftCheck = () => {
+    const u = window.CraftAccount && window.CraftAccount.user && window.CraftAccount.user(); const id = (u && u.id) || '';
+    if (id === craftWho) return; craftWho = id;
+    if (!authToken) refreshAll().then(() => { if (id && state.user) showToast('Signed in with your Craft account: ' + (state.user.displayName || state.user.username)); });
+  };
+  window.addEventListener('craft-account', craftCheck);
+  window.addEventListener('load', () => { const u = window.CraftAccount && window.CraftAccount.user && window.CraftAccount.user(); craftWho = (u && u.id) || ''; if (craftWho && !state.user) refreshAll(); });
 
   // ============================================================================
   // RECORD TESTING & DRY-RUN BULK IMPORT LOGIC
@@ -5453,6 +5471,15 @@ export function mountFoodCraftApp(rootEl, options = {}) {
         el('div', { className: 'fca-row', style: 'justify-content:space-between;margin-bottom:12px;' }, [
           el('h2', { className: 'fc-editorial', style: 'margin:0;font-size:20px;', text: 'FoodCraft Account' }),
           el('button', { type: 'button', className: 'fca-btn fca-btn-sm', text: '✕', onClick: () => { state.authModal = null; render(); } }),
+        ]),
+        el('div', { style: 'margin-bottom:14px;padding:12px;border:1px solid rgba(201,162,39,.5);border-radius:10px;' }, [
+          el('div', { style: 'font-weight:600;margin-bottom:4px;', text: 'Log in with your Craft account' }),
+          el('div', { style: 'font-size:12px;opacity:.8;margin-bottom:8px;', text: 'One user ID and password for every Craft app. Your rights here (Member or Admin) are set in AccountCraft › People › Apps; the site’s main admin is FoodCraft’s owner.' }),
+          el('button', { type: 'button', className: 'fca-btn fca-btn-primary', style: 'width:100%;', text: 'Log in', onClick: () => {
+            state.authModal = null; render();
+            if (window.CraftAccount && window.CraftAccount.loginDialog) window.CraftAccount.loginDialog(); else location.href = '../accountcraft/';
+          } }),
+          el('div', { style: 'font-size:12px;opacity:.7;margin-top:10px;', text: 'Or FoodCraft’s own accounts (older, before the Craft account):' }),
         ]),
         el('div', { className: 'fca-seg', style: 'margin-bottom:14px;' }, [
           state.bootstrap.needsClaim
