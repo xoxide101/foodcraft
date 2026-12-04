@@ -1,0 +1,126 @@
+# FoodCraft revamp: plan
+
+Started 2026-12-04. The goal is for FoodCraft to look, work and feel like the other Craft apps, then to grow it into a
+cooking helper: suggestions from your pantry and diet, recipes changed to fit a diet, and meal plans.
+
+## Rule: browser first, local only (user, 2026-12-04)
+
+- **Everything that thinks runs in the browser first.** This covers the diet rules, swaps, pantry scoring, the plan
+  filler and the shopping-list merge. All of it is plain JavaScript in the page and works without any AI.
+- **AI order:** in the browser (WebGPU, via `craft-ai-run.js` and its browser model), then the person's own llama.cpp
+  or Ollama on their machine or LAN. There are no cloud AIs. AI is always optional: it polishes wording but never
+  decides.
+- **The server is only storage and search:** the user's own .8 (PHP + MariaDB). It finds candidate recipes and keeps
+  what you save, but does no thinking that the browser can do.
+- Nothing leaves the home network: no outside services at run time. Nutrition data (USDA) is downloaded once and
+  stored locally.
+
+## 1. To apply or change (the Craft look and feel)
+
+Today FoodCraft is a "page" app: it has its own top bar and side menu, with the Craft bar laid over the top. It should
+become a native Craft app built on the same shared parts as ContactsCraft, ICalCraft and ShiftCraft.
+
+- [ ] **Title bar** (`craft-titlebar.js`): logo menu, quick buttons, command search (Alt+Q), light/dark at the top
+      right, help. This replaces `fca-topbar`, including its "☀ Light" / "Sign In" buttons and the long count badge.
+- [ ] **Ribbon** instead of the left menu. Tabs:
+      - **File:** Backstage with New recipe, Open, Save to My files, Print, Export, Import.
+      - **Home:** search, A–Z, Cards / Preview / List, filters, sort.
+      - **Cook:** Remix, Make it fit (diet), Scale, Units.
+      - **Pantry**
+      - **Plan:** meal plan and shopping list.
+      - **Collections**
+      - **Manage:** Categories & tags, Import & SQL, Setup & AI, Debug, shown to owner and admins only.
+- [ ] **Status bar** at the bottom: recipes visible / on the server, the database state ("● MariaDB" moves here from
+      the top), and the zoom slider like the other apps.
+- [ ] **Login**: only the Craft account. The title bar shows your name. FoodCraft's own sign-in and the claim-owner box
+      move under Manage › Older accounts.
+- [ ] **Apps bar** from `craft-rail.js` directly, not through the page wrapper. That also drops the extra wrapper scripts.
+- [ ] **Panels on the right** use `CraftSideTabs`, so a recipe opens beside the list and you don't need a pop-up to
+      read it. Phone sizes get the same fit as the other apps (folded rail, ‹ › status bar).
+- [ ] **Words**: plain, short labels. "Remix Studio" becomes "Change a recipe" and "Lifestyle Ideas" becomes
+      "What can I make?". Recipe text gets the Craft spell check and thesaurus (LibraryCraft).
+- [ ] **Colours and fonts** from `craft-colors.js` and the shared theme, so FoodCraft no longer has its own palette.
+      Its cards look like ContactsCraft's.
+- [ ] **Your settings** (diet, pantry, units, last view) saved in the account (`data/foodcraft/…`), in the backup
+      format from CRAFT-DATA.md.
+- [ ] **Show each recipe once.** The list shows the same recipe several times (for example "15-Minute Gochujang Turkey"
+      appears 4 times on the first page). Group by `title_hash` + `ingredient_hash` and offer "Remove copies" under Manage.
+- [ ] **Owner-only pages leave the everyday view:** Turbo, schema, CLI importer, deploy scripts and AI tests sit under
+      Manage.
+- [ ] **Keep both builds working.** The `/src/main.tsx` line stays for the AI Studio / Vite route, and the PHP build
+      is the Craft one.
+
+## 2. To add: what you asked for
+
+### What can I make? (from your pantry and diet)
+- [ ] **My pantry**: a list you type in or pick from (with LibraryCraft spelling and plurals). It can later be filled
+      by barcode scan (BarcodeCraft) and InventoryCraft.
+- [ ] **Search the real 2.2 million recipes.** Today the no-AI answer is a fixed template with your pantry words filled
+      in. The new search works like this:
+      - The full-text index finds candidates.
+      - Each one is scored by how much of it you can already make: "You have 7 of 9; missing: ginger, scallions".
+      - Staples are ignored: salt, pepper, water, oil.
+      - Sorting: can make now, missing 1–2, then the rest.
+- [ ] The diet filter is applied first (below), and the time limit and cuisine work as filters.
+- [ ] Each result has buttons: Add missing items to the shopping list, Make it fit my diet, Add to plan.
+
+### Make it fit (any recipe to vegan, vegetarian or any restriction)
+- [ ] **A diet rules file** (data, editable under Manage) has two parts:
+      - **Ingredient classes:** meat, poultry, fish, shellfish, dairy, egg, honey, gluten, nuts, peanuts, soy, pork,
+        alcohol, added sugar, high-carb…
+      - **Diets as sets of forbidden classes:** vegan, vegetarian, pescatarian, dairy-free, gluten-free, keto, halal,
+        kosher-style, nut-free, low-sodium…
+      - Each class has ordered swaps with amounts, for example butter → olive oil (¾ the amount) or vegan butter (same).
+- [ ] **Check any recipe against a diet.** Each ingredient is marked fits, can swap, or can't swap (with the reason).
+      The recipe gets a badge: Fits · Fits with 3 swaps · Not a match.
+- [ ] **Convert.** This makes a new custom entry:
+      - The ingredients and steps are rewritten. For example, "brown the beef" becomes "brown the tempeh".
+      - The new entry is linked to the original (`parent_recipe_id` and `swaps_json` already exist in the table), so
+        you can see what changed and go back.
+      - The AI (the Craft AI kit or Ollama) is optional. It polishes the wording and checks cook times. The rules work
+        without it.
+- [ ] **Restrictions stack**, for example vegetarian + gluten-free + nut-free. Allergies are hard rules, and likes or
+      dislikes are soft ones ("no mushrooms").
+- [ ] **Your diet profile** (per person, saved in the account; the `lifestyle_preferences_json` column is already
+      there) is used everywhere: search, suggestions and the plan.
+- [ ] **Household:** several people with different needs, so a dish fits everyone or shows who needs a swap.
+
+### Meal plan
+- [ ] **A week grid** (breakfast, lunch, dinner, snacks) that you fill by dragging recipes or with "Fill my week":
+      - It uses your pantry first and keeps to your diet.
+      - It avoids repeats and mixes cuisines.
+      - It uses leftovers ("cook 6, eat twice").
+- [ ] Servings per meal, scaled automatically.
+- [ ] **Shopping list:** the missing ingredients for the plan, combined ("3 onions" rather than three lines), grouped
+      by store aisle, with ticks. It can be sent to TodoCraft or printed.
+- [ ] Meals go onto the calendar (ICalCraft feed), so the plan shows in Outlook or Google too.
+- [ ] Saved plans can be reused ("Week A") and shared with the household.
+
+## 3. To add: my suggestions
+
+- [ ] **Nutrition per serving** from USDA FoodData Central (public domain), plus daily totals on the meal plan. The
+      `nutrition_json` column is mostly empty today.
+- [ ] **Scale and convert:** servings ×½…×4, cups ↔ grams, °F ↔ °C, with US/UK/metric chosen in Settings.
+- [ ] **Cook mode:** big text, one step at a time, keeps the screen on, timers read from the steps ("simmer 20
+      minutes" becomes a ⏱ button), and moves forward by voice or key.
+- [ ] **Ingredient words** through LibraryCraft: plurals and other names ("scallion" = "green onion", "cilantro" =
+      "coriander"), so pantry matching and swaps find more.
+- [ ] **Your own recipes**, typed or pasted: paste a web page's recipe text, and it is split into ingredients and
+      steps. A photo can be added, kept as data.
+- [ ] **Ratings, notes and "made it" history**, per person ("cooked 3×, last 2026-11-20").
+- [ ] **Print:** a recipe card or a cookbook (PressCraft, later BookCraft); labels for jars and freezer bags with dates
+      (LabelCraft); a pantry barcode on each label (BarcodeCraft).
+- [ ] **Use it up:** items that expire soon go to the top of the suggestions.
+- [ ] **Budget:** an estimated cost per recipe and plan, linked to MoneyCraft later.
+- [ ] **Commands for agents** (Craft principles: equal for humans and AI). For example:
+      - `foodcraft.find({pantry, diet})`
+      - `foodcraft.convert(id, diet)`
+      - `foodcraft.plan.fill(week)`
+
+## Order I suggest
+
+1. The Craft look (section 1). This is the base everything else sits on.
+2. The diet rules file + **Make it fit**. Pantry search and the plan both use it.
+3. **What can I make?** (pantry + diet over the real recipes).
+4. **Meal plan** + shopping list.
+5. Nutrition, scale, cook mode and the rest of section 3.
