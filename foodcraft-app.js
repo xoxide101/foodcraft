@@ -6027,7 +6027,13 @@ export function mountFoodCraftApp(rootEl, options = {}) {
     } else if (state.activeTab === 'remix') {
       mainView = renderRemixView();
     } else if (state.activeTab === 'ideas') {
-      mainView = renderIdeasView();
+      // What can I make? (js/foodcraft-pantry.js: your pantry against the real recipes); the older AI idea maker on request
+      mainView = window.FoodCraftPantry && !state.ideasClassic
+        ? window.FoodCraftPantry.view()
+        : el('div', null, [
+            window.FoodCraftPantry ? el('button', { type: 'button', className: 'fca-btn fca-btn-sm', style: 'margin-bottom:10px;', text: '← What can I make? (from your pantry)', onClick: () => { state.ideasClassic = false; render(); } }) : null,
+            renderIdeasView(),
+          ]);
     } else if (state.activeTab === 'collections') {
       mainView = renderCollectionsView();
     } else if (state.activeTab === 'taxonomy') {

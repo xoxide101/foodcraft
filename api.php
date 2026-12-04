@@ -1569,20 +1569,254 @@ function fc_cache_dir(): string {
     if (!is_dir($d)) @mkdir($d, 0775, true);
     return $d;
 }
-function fc_cache_get(string $key, int $ttl = 600) {
-    $f = fc_cache_dir() . DIRECTORY_SEPARATOR . md5($key) . '.json';
+// The newest recipe id is part of every key, so imports that bypass this API (the CLI importer) start fresh counts.
+function fc_cache_ver(): string {
+    static $v = null;
+    if ($v === null) { global $pdo; try { $v = (string)$pdo->query('SELECT MAX(id) FROM recipes')->fetchColumn(); } catch (Throwable $e) { $v = '0'; } }
+    return $v;
+}
+function fc_cache_get(string $key, int $ttl = 86400) {
+    $f = fc_cache_dir() . DIRECTORY_SEPARATOR . md5(fc_cache_ver() . '|' . $key) . '.json';
     if (!is_file($f) || (time() - filemtime($f)) > $ttl) return null;
     $v = json_decode((string)@file_get_contents($f), true);
     return $v === null ? null : $v;
 }
 function fc_cache_put(string $key, $value): void {
-    @file_put_contents(fc_cache_dir() . DIRECTORY_SEPARATOR . md5($key) . '.json', json_encode($value), LOCK_EX);
+    @file_put_contents(fc_cache_dir() . DIRECTORY_SEPARATOR . md5(fc_cache_ver() . '|' . $key) . '.json', json_encode($value), LOCK_EX);
 }
 function fc_cache_clear(): void {
     foreach (glob(fc_cache_dir() . DIRECTORY_SEPARATOR . '*.json') ?: [] as $f) @unlink($f);
 }
 if ($method !== 'GET' && preg_match('#^/api/(recipes|import|local|collections|taxonomy|source-lists)#', $route)) {
     fc_cache_clear();
+}
+
+// --- Speed up: sort columns, indexes and the ingredient CRC index (owner jobs, small resumable steps) ----------
+// title_key / first_letter are VIRTUAL columns: added instantly, worked out by MariaDB from the title, never stale.
+// recipe_words holds CRC32 numbers of the normalised ingredient words (word_crc, recipe_id, line_no), so "which
+// recipes use what's in my pantry" is an index lookup. recipe_word_df keeps each word once with how many recipes use it.
+function fc_has_col(PDO $pdo, string $col): bool {
+    static $cols = null;
+    if ($cols === null) {
+        $cols = [];
+        try { foreach ($pdo->query('SHOW COLUMNS FROM recipes')->fetchAll() as $c) $cols[strtolower($c['Field'])] = true; } catch (Throwable $e) {}
+    }
+    return isset($cols[strtolower($col)]);
+}
+function fc_has_index(PDO $pdo, string $table, string $name): bool {
+    try { $st = $pdo->prepare("SHOW INDEX FROM `{$table}` WHERE Key_name = ?"); $st->execute([$name]); return (bool)$st->fetch(); } catch (Throwable $e) { return false; }
+}
+function fc_has_table(PDO $pdo, string $t): bool {
+    try { $st = $pdo->prepare('SHOW TABLES LIKE ?'); $st->execute([$t]); return (bool)$st->fetch(); } catch (Throwable $e) { return false; }
+}
+// The same word rules as js/foodcraft-pantry.js (keep the two in step).
+const FC_STOP = ['cup','cups','tbsp','tsp','tablespoon','tablespoons','teaspoon','teaspoons','ounce','ounces','pound','pounds','lbs','gram','grams','ml','liter','liters','litre','pint','pints','quart','quarts','gallon','can','cans','jar','jars','package','packages','pkg','pkgs','box','bag','bunch','bunches','clove','cloves','slice','slices','piece','pieces','pinch','dash','sprig','sprigs','stalk','stalks','stick','sticks','large','small','medium','big','whole','fresh','freshly','frozen','dried','dry','chopped','minced','diced','sliced','grated','shredded','crushed','ground','finely','coarsely','thinly','lightly','peeled','seeded','cored','halved','quartered','cubed','beaten','melted','softened','room','temperature','taste','optional','divided','plus','more','about','cooked','uncooked','raw','boneless','skinless','lean','extra','virgin','low','sodium','reduced','fat','free','nonfat','light','unsalted','salted','sweetened','unsweetened','packed','firmly','drained','rinsed','canned','prepared','homemade','ripe','and','with','for','into','the','inch','inches','each','other','such','your','favorite','cut','size','bite','pieces','thick','thin','well','very','some','few','approximately','total','container','containers','envelope','carton','bottle','loaf','head','heads','strip','strips','fillet','fillets','leaves','leaf','sheet','sheets','handful','drop','drops','scoop','packet','packets','tub'];
+const FC_STAPLE = ['salt','pepper','water','oil','ice'];
+function fc_norm_word(string $w): string {
+    $n = strlen($w);
+    if ($n > 4 && substr($w, -3) === 'ies') return substr($w, 0, -3) . 'y';
+    if ($n > 4 && substr($w, -3) === 'oes') return substr($w, 0, -2);
+    if ($n > 4 && preg_match('/(ches|shes|sses|xes)$/', $w)) return substr($w, 0, -2);
+    if ($n > 3 && substr($w, -1) === 's' && substr($w, -2) !== 'ss' && substr($w, -2) !== 'us') return substr($w, 0, -1);
+    return $w;
+}
+// one ingredient line → up to 3 key words (the last ones: the food is usually at the end, "93% lean ground turkey")
+function fc_line_words(string $line): array {
+    static $stop = null; if ($stop === null) $stop = array_flip(FC_STOP);
+    $line = strtolower(preg_replace('/\([^)]*\)/', ' ', $line));
+    $out = [];
+    foreach (preg_split('/[^a-z]+/', $line) as $w) {
+        if (strlen($w) < 3 || isset($stop[$w])) continue;
+        $w = fc_norm_word($w);
+        if (strlen($w) < 3 || isset($stop[$w])) continue;
+        $out[] = $w;
+    }
+    return array_slice(array_values(array_unique($out)), -3);
+}
+function fc_ing_lines($json): array {
+    $a = is_array($json) ? $json : json_decode((string)$json, true);
+    if (!is_array($a)) return [];
+    $out = [];
+    foreach ($a as $i) $out[] = is_array($i) ? trim(($i['amount'] ?? '') . ' ' . ($i['item'] ?? '')) : (string)$i;
+    return $out;
+}
+function fc_job_get(PDO $pdo, string $name): array {
+    $pdo->exec('CREATE TABLE IF NOT EXISTS fc_jobs (name VARCHAR(40) NOT NULL PRIMARY KEY, cursor_id BIGINT UNSIGNED NOT NULL DEFAULT 0, done TINYINT NOT NULL DEFAULT 0, info TEXT NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    $st = $pdo->prepare('SELECT cursor_id, done, info, updated_at FROM fc_jobs WHERE name = ?'); $st->execute([$name]);
+    $r = $st->fetch();
+    return $r ? ['cursor' => (int)$r['cursor_id'], 'done' => (int)$r['done'], 'info' => $r['info'], 'updated' => $r['updated_at']] : ['cursor' => 0, 'done' => 0, 'info' => null, 'updated' => null];
+}
+function fc_job_set(PDO $pdo, string $name, int $cursor, int $done, ?string $info = null): void {
+    $st = $pdo->prepare('INSERT INTO fc_jobs (name, cursor_id, done, info) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE cursor_id = VALUES(cursor_id), done = VALUES(done), info = VALUES(info)');
+    $st->execute([$name, $cursor, $done, $info]);
+}
+function fc_words_tables(PDO $pdo): void {
+    $pdo->exec('CREATE TABLE IF NOT EXISTS recipe_words (word_crc INT UNSIGNED NOT NULL, recipe_id BIGINT UNSIGNED NOT NULL, line_no TINYINT UNSIGNED NOT NULL, PRIMARY KEY (word_crc, recipe_id, line_no), KEY idx_rw_recipe (recipe_id, word_crc)) ENGINE=InnoDB');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS recipe_word_df (word_crc INT UNSIGNED NOT NULL PRIMARY KEY, word VARCHAR(40) NOT NULL, df INT UNSIGNED NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+}
+// Index the ingredient words of recipes with id > $after (at most $limit); returns the last id done (or $after).
+function fc_index_words(PDO $pdo, int $after, int $limit): array {
+    $st = $pdo->prepare('SELECT id, ingredients_json FROM recipes WHERE id > ? ORDER BY id ASC LIMIT ' . (int)$limit);
+    $st->execute([$after]);
+    $rows = $st->fetchAll();
+    $last = $after; $vals = []; $df = []; $n = 0;
+    foreach ($rows as $r) {
+        $id = (int)$r['id']; $last = $id; $n++;
+        $seen = [];
+        foreach (fc_ing_lines($r['ingredients_json']) as $ln => $line) {
+            if ($ln > 250) break;
+            foreach (fc_line_words($line) as $w) {
+                $crc = crc32($w);
+                $vals[] = '(' . $crc . ',' . $id . ',' . $ln . ')';
+                if (!isset($seen[$crc])) { $seen[$crc] = 1; if (!isset($df[$crc])) $df[$crc] = [$w, 0]; $df[$crc][1]++; }
+            }
+        }
+    }
+    foreach (array_chunk($vals, 4000) as $part) $pdo->exec('INSERT IGNORE INTO recipe_words (word_crc, recipe_id, line_no) VALUES ' . implode(',', $part));
+    if ($df) {
+        $dv = []; $dp = [];
+        foreach ($df as $crc => [$w, $c]) { $dv[] = '(?,?,?)'; array_push($dp, $crc, $w, $c); }
+        foreach (array_chunk(array_keys($dv), 1000) as $keys) {
+            $sl = array_slice($dp, $keys[0] * 3, count($keys) * 3);
+            $pdo->prepare('INSERT INTO recipe_word_df (word_crc, word, df) VALUES ' . implode(',', array_fill(0, count($keys), '(?,?,?)')) . ' ON DUPLICATE KEY UPDATE df = df + VALUES(df)')->execute($sl);
+        }
+    }
+    return ['last' => $last, 'count' => $n];
+}
+
+if ($route === '/api/speed/status' && $method === 'GET') {
+    $u = api_require_auth($currentUser);
+    if (($u['role'] ?? '') !== 'owner') api_json(['error' => 'Only the owner can run Speed up.'], 403);
+    $maxId = (int)$pdo->query('SELECT MAX(id) FROM recipes')->fetchColumn();
+    $words = fc_has_table($pdo, 'recipe_words');
+    $job = fc_job_get($pdo, 'words');
+    $wordCount = 0;
+    if ($words) { $wordCount = (int)$pdo->query('SELECT COUNT(*) FROM recipe_word_df')->fetchColumn(); }
+    $ver = (string)$pdo->query('SELECT VERSION()')->fetchColumn();
+    api_json([
+        'version' => $ver,
+        'maxId' => $maxId,
+        'columns' => ['title_key' => fc_has_col($pdo, 'title_key'), 'first_letter' => fc_has_col($pdo, 'first_letter')],
+        'indexes' => [
+            'idx_recipes_title_key' => fc_has_index($pdo, 'recipes', 'idx_recipes_title_key'),
+            'idx_recipes_vis_letter' => fc_has_index($pdo, 'recipes', 'idx_recipes_vis_letter'),
+            'ft_recipes_search' => fc_has_fulltext($pdo),
+        ],
+        'words' => ['table' => $words, 'cursor' => $job['cursor'], 'done' => $job['cursor'] >= $maxId && $words, 'distinctWords' => $wordCount, 'updated' => $job['updated']],
+    ]);
+}
+
+if ($route === '/api/speed/step' && $method === 'POST') {
+    $u = api_require_auth($currentUser);
+    if (($u['role'] ?? '') !== 'owner') api_json(['error' => 'Only the owner can run Speed up.'], 403);
+    $task = (string)($body['task'] ?? '');
+    @set_time_limit(0);
+    @ignore_user_abort(true);          // an index build keeps going if the page is closed
+    $t0 = microtime(true);
+    try {
+        if ($task === 'columns') {
+            $add = [];
+            if (!fc_has_col($pdo, 'title_key')) $add[] = 'ADD COLUMN title_key VARCHAR(64) AS (LOWER(LEFT(TRIM(title), 64))) VIRTUAL';
+            if (!fc_has_col($pdo, 'first_letter')) $add[] = "ADD COLUMN first_letter CHAR(1) AS (IF(UPPER(LEFT(TRIM(title), 1)) BETWEEN 'A' AND 'Z', UPPER(LEFT(TRIM(title), 1)), '#')) VIRTUAL";
+            if ($add) $pdo->exec('ALTER TABLE recipes ' . implode(', ', $add));
+            api_json(['ok' => true, 'task' => $task, 'ms' => (int)((microtime(true) - $t0) * 1000), 'text' => $add ? 'Sort columns added.' : 'Sort columns were already there.']);
+        }
+        if ($task === 'indexes') {
+            if (!fc_has_col($pdo, 'title_key')) api_json(['error' => 'Add the sort columns first.'], 400);
+            $made = [];
+            $online = ', ALGORITHM=INPLACE, LOCK=NONE';
+            foreach (['idx_recipes_title_key' => '(title_key, id)', 'idx_recipes_vis_letter' => '(visibility, first_letter, title_key)'] as $name => $cols) {
+                if (fc_has_index($pdo, 'recipes', $name)) continue;
+                try { $pdo->exec("ALTER TABLE recipes ADD INDEX {$name} {$cols}{$online}"); }
+                catch (Throwable $e) { $pdo->exec("ALTER TABLE recipes ADD INDEX {$name} {$cols}"); }   // older servers can't do it online
+                $made[] = $name;
+            }
+            fc_cache_clear();
+            api_json(['ok' => true, 'task' => $task, 'ms' => (int)((microtime(true) - $t0) * 1000), 'text' => $made ? 'Built: ' . implode(', ', $made) : 'The indexes were already there.']);
+        }
+        if ($task === 'words') {
+            fc_words_tables($pdo);
+            $job = fc_job_get($pdo, 'words');
+            $limit = max(200, min(5000, (int)($body['chunk'] ?? 2000)));
+            $res = fc_index_words($pdo, $job['cursor'], $limit);
+            $maxId = (int)$pdo->query('SELECT MAX(id) FROM recipes')->fetchColumn();
+            fc_job_set($pdo, 'words', $res['last'], $res['last'] >= $maxId ? 1 : 0);
+            api_json(['ok' => true, 'task' => $task, 'ms' => (int)((microtime(true) - $t0) * 1000), 'cursor' => $res['last'], 'maxId' => $maxId, 'count' => $res['count'], 'done' => $res['last'] >= $maxId]);
+        }
+        if ($task === 'words-restart') {
+            $pdo->exec('DROP TABLE IF EXISTS recipe_words');
+            $pdo->exec('DROP TABLE IF EXISTS recipe_word_df');
+            fc_job_get($pdo, 'words');
+            fc_job_set($pdo, 'words', 0, 0);
+            api_json(['ok' => true, 'task' => $task, 'text' => 'The ingredient index was cleared; build it again.']);
+        }
+        api_json(['error' => 'Unknown task.'], 400);
+    } catch (Throwable $e) {
+        api_json(['error' => $task . ': ' . $e->getMessage()], 500);
+    }
+}
+
+// --- What can I make? Recipes ranked by how much of them your pantry covers -----------------------------------
+if ($route === '/api/pantry/match' && $method === 'POST') {
+    if (!fc_has_table($pdo, 'recipe_words')) api_json(['error' => 'The ingredient index isn’t built yet (Manage › Speed up).', 'needsIndex' => true], 409);
+    $items = api_normalize_string_list($body['items'] ?? []);
+    $limit = max(6, min(120, (int)($body['limit'] ?? 48)));
+    $maxMin = (int)($body['maxMinutes'] ?? 0);
+    // catch up on recipes added since the last build (small, so the answer stays quick)
+    $job = fc_job_get($pdo, 'words');
+    $maxId = (int)$pdo->query('SELECT MAX(id) FROM recipes')->fetchColumn();
+    if ($job['cursor'] > 0 && $job['cursor'] < $maxId && $maxId - $job['cursor'] <= 2000) { $r = fc_index_words($pdo, $job['cursor'], 2000); fc_job_set($pdo, 'words', $r['last'], 1); }
+
+    $staple = array_flip(FC_STAPLE);
+    $have = [];                                    // crc => word (every word of every pantry item)
+    foreach ($items as $it) foreach (fc_line_words($it) as $w) $have[crc32($w)] = $w;
+    $keys = array_diff_key($have, array_flip(array_map('crc32', FC_STAPLE)));
+    if (!$keys) api_json(['recipes' => [], 'note' => 'Add a few things from your pantry first.']);
+    // rarest words first: they find the dishes; common ones (onion, butter) only count towards the score
+    $in = implode(',', array_map('intval', array_keys($keys)));
+    $dfRows = $pdo->query("SELECT word_crc, df FROM recipe_word_df WHERE word_crc IN ({$in}) ORDER BY df ASC")->fetchAll();
+    $seed = []; $sum = 0;
+    foreach ($dfRows as $d) { if (count($seed) >= 2 && $sum + (int)$d['df'] > 250000) break; $seed[] = (int)$d['word_crc']; $sum += (int)$d['df']; if (count($seed) >= 6) break; }
+    if (!$seed) api_json(['recipes' => [], 'note' => 'None of those are in any recipe yet.']);
+    $seedIn = implode(',', $seed);
+    $cand = $pdo->query("SELECT recipe_id, COUNT(DISTINCT line_no) AS h FROM recipe_words WHERE word_crc IN ({$seedIn}) GROUP BY recipe_id ORDER BY h DESC LIMIT 6000")->fetchAll(PDO::FETCH_COLUMN, 0);
+    if (!$cand) api_json(['recipes' => [], 'note' => 'No recipes use those.']);
+    // score every candidate with all your words (index on recipe_id), then keep the best few hundred
+    $candIn = implode(',', array_map('intval', $cand));
+    $score = $pdo->query("SELECT recipe_id, COUNT(DISTINCT line_no) AS h FROM recipe_words WHERE recipe_id IN ({$candIn}) AND word_crc IN ({$in}) GROUP BY recipe_id ORDER BY h DESC LIMIT 600")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $params = [];
+    $vis = api_visibility_where($currentUser, $params);
+    $ids = implode(',', array_map('intval', array_keys($score)));
+    $extra = $maxMin > 0 ? ' AND (r.prep_minutes + r.cook_minutes) <= ' . $maxMin : '';
+    $st = $pdo->prepare("SELECT r.*, u.username AS owner_username, u.display_name AS owner_display_name, NULL AS collection_name FROM recipes r JOIN users u ON u.id = r.owner_id WHERE r.id IN ({$ids}) AND {$vis}{$extra}");
+    $st->execute($params);
+    $rows = $st->fetchAll();
+    $out = [];
+    foreach ($rows as $row) {
+        $lines = fc_ing_lines($row['ingredients_json']);
+        $got = []; $miss = []; $stap = 0;
+        foreach ($lines as $ln => $line) {
+            $ws = fc_line_words($line);
+            if (!$ws) { $stap++; continue; }
+            $allStaple = true; foreach ($ws as $w) if (!isset($staple[$w])) { $allStaple = false; break; }
+            if ($allStaple) { $stap++; continue; }
+            $hit = false; foreach ($ws as $w) if (isset($have[crc32($w)]) && !isset($staple[$w])) { $hit = true; break; }
+            if ($hit) $got[] = $line; else $miss[] = $line;
+        }
+        $need = count($got) + count($miss);
+        if ($need === 0 || !$got) continue;
+        $out[] = ['row' => $row, 'have' => count($got), 'need' => $need, 'missing' => $miss];
+    }
+    usort($out, function ($a, $b) {
+        $ma = count($a['missing']); $mb = count($b['missing']);
+        if ($ma !== $mb) return $ma <=> $mb;                       // fewest missing first
+        return $b['have'] <=> $a['have'];
+    });
+    $out = array_slice($out, 0, $limit);
+    $recipes = api_hydrate_recipes($pdo, array_map(function ($o) { return $o['row']; }, $out), $currentUser);
+    foreach ($recipes as $i => &$r) { $r['pantry'] = ['have' => $out[$i]['have'], 'need' => $out[$i]['need'], 'missing' => $out[$i]['missing']]; }
+    unset($r);
+    api_json(['recipes' => $recipes, 'seedWords' => count($seed), 'candidates' => count($cand), 'ms' => 0]);
 }
 
 if ($route === '/api/recipes' && $method === 'GET') {
@@ -1704,10 +1938,13 @@ if ($route === '/api/recipes' && $method === 'GET') {
     // Compute A-Z letterCounts BEFORE applying startsWith filter
     $baseWhere = implode(' AND ', $clauses);
     $cacheBase = 'lc|' . $baseWhere . '|' . json_encode($params);
-    $letterCounts = fc_cache_get($cacheBase);
+    // With Speed up done: first_letter / title_key (virtual, indexed) replace the per-row title functions.
+    $fastCols = fc_has_col($pdo, 'first_letter') && fc_has_index($pdo, 'recipes', 'idx_recipes_title_key');
+    $letterCounts = fc_cache_get($cacheBase, 86400);       // cleared on every change, so it can live long
     if (!is_array($letterCounts)) {
-        $lcStmt = $pdo->prepare(
-            "SELECT CASE
+        $lcStmt = $pdo->prepare($fastCols
+            ? "SELECT IF(r.first_letter = '#', '0-9', r.first_letter) AS ltr, COUNT(*) AS cnt FROM recipes r WHERE {$baseWhere} GROUP BY ltr"
+            : "SELECT CASE
                 WHEN UPPER(LEFT(TRIM(r.title), 1)) REGEXP '^[A-Z]$' THEN UPPER(LEFT(TRIM(r.title), 1))
                 ELSE '0-9'
              END AS ltr, COUNT(*) AS cnt
@@ -1721,7 +1958,10 @@ if ($route === '/api/recipes' && $method === 'GET') {
         fc_cache_put($cacheBase, $letterCounts);
     }
 
-    if ($startsWith === '0-9') {
+    if ($fastCols && ($startsWith === '0-9' || preg_match('/^[A-Z]$/', $startsWith) === 1)) {
+        $clauses[] = 'r.first_letter = ?';
+        $params[] = $startsWith === '0-9' ? '#' : $startsWith;
+    } elseif ($startsWith === '0-9') {
         $clauses[] = "UPPER(LEFT(TRIM(r.title), 1)) NOT REGEXP '^[A-Z]$'";   // few titles; the slow way is fine here
     } elseif (preg_match('/^[A-Z]$/', $startsWith) === 1) {
         // (LIKE 'B%' would walk idx_recipes_title through every B title even when only a few are visible; the
@@ -1740,8 +1980,9 @@ if ($route === '/api/recipes' && $method === 'GET') {
     }
 
     $orderMap = [
-        'title_asc' => 'r.title ASC, r.id DESC',
-        'title_desc' => 'r.title DESC, r.id DESC',
+        // title_key + id is one index, so a page reads 24 rows in order and stops (no sort of every visible recipe)
+        'title_asc' => $fastCols ? 'r.title_key ASC, r.id ASC' : 'r.title ASC, r.id DESC',
+        'title_desc' => $fastCols ? 'r.title_key DESC, r.id DESC' : 'r.title DESC, r.id DESC',
         'category_asc' => 'r.category ASC, r.subcategory ASC, r.title ASC',
         'time_asc' => '(r.prep_minutes + r.cook_minutes) ASC, r.title ASC',
         'newest' => 'r.created_at DESC, r.id DESC',
@@ -2465,9 +2706,11 @@ if ($route === '/api/source-lists' && $method === 'GET') {
          GROUP BY r.source_batch, r.owner_id, u.username, u.display_name
          ORDER BY last_imported_at DESC"
     );
-    $stmt->execute($params);
+    $slKey = 'srclists|' . $where . '|' . json_encode($params);
+    $slRows = fc_cache_get($slKey, 86400);               // a full pass over 2.2M rows: kept until something changes
+    if (!is_array($slRows)) { $stmt->execute($params); $slRows = $stmt->fetchAll(); fc_cache_put($slKey, $slRows); }
     $lists = [];
-    foreach ($stmt->fetchAll() as $row) {
+    foreach ($slRows as $row) {
         $pCnt = (int)$row['private_count'];
         $sCnt = (int)$row['shared_count'];
         $pubCnt = (int)$row['public_count'];
@@ -2724,18 +2967,36 @@ if ($route === '/api/lifestyle-ideas' && $method === 'POST') {
 
 if ($route === '/api/local/status' && $method === 'GET') {
     $dirs = api_resolve_data_dirs($cfg);
-    $totalRecipes = (int)($pdo->query('SELECT COUNT(*) AS c FROM recipes')->fetch()['c'] ?? 0);
     $params = [];
     $vis = api_visibility_where($currentUser, $params);
-    $accStmt = $pdo->prepare("SELECT COUNT(*) AS c FROM recipes r WHERE {$vis}");
-    $accStmt->execute($params);
-    $accessibleRecipes = (int)($accStmt->fetch()['c'] ?? 0);
+    // three whole-table counts: kept until something changes (fc_cache_clear on every write)
+    $stCounts = fc_cache_get('status|' . $vis . '|' . json_encode($params), 86400);
+    if (!is_array($stCounts)) {
+        $accStmt = $pdo->prepare("SELECT COUNT(*) AS c FROM recipes r WHERE {$vis}");
+        $accStmt->execute($params);
+        $stCounts = [
+            'total' => (int)($pdo->query('SELECT COUNT(*) AS c FROM recipes')->fetch()['c'] ?? 0),
+            'acc' => (int)($accStmt->fetch()['c'] ?? 0),
+            'vis' => $pdo->query("SELECT
+                SUM(CASE WHEN visibility = 'public' THEN 1 ELSE 0 END) AS pub_cnt,
+                SUM(CASE WHEN visibility = 'shared' THEN 1 ELSE 0 END) AS shr_cnt,
+                SUM(CASE WHEN visibility = 'private' THEN 1 ELSE 0 END) AS prv_cnt
+             FROM recipes")->fetch() ?: [],
+        ];
+        fc_cache_put('status|' . $vis . '|' . json_encode($params), $stCounts);
+    }
+    $totalRecipes = $stCounts['total'];
+    $accessibleRecipes = $stCounts['acc'];
     $totalUsers = (int)($pdo->query('SELECT COUNT(*) AS c FROM users')->fetch()['c'] ?? 0);
     $totalCollections = (int)($pdo->query('SELECT COUNT(*) AS c FROM collections')->fetch()['c'] ?? 0);
 
-    $sizeRow = $pdo->prepare('SELECT COALESCE(SUM(data_length + index_length), 0) AS sz FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ?');
-    $sizeRow->execute([$cfg['database']]);
-    $dbSizeBytes = (int)($sizeRow->fetch()['sz'] ?? 0);
+    $dbSizeBytes = fc_cache_get('dbsize', 3600);          // INFORMATION_SCHEMA is slow on a big table: once an hour
+    if (!is_int($dbSizeBytes)) {
+        $sizeRow = $pdo->prepare('SELECT COALESCE(SUM(data_length + index_length), 0) AS sz FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ?');
+        $sizeRow->execute([$cfg['database']]);
+        $dbSizeBytes = (int)($sizeRow->fetch()['sz'] ?? 0);
+        fc_cache_put('dbsize', $dbSizeBytes);
+    }
 
     $batches = $pdo->query(
         'SELECT b.id, b.filename, b.format, b.rows_imported AS rowsImported, b.duplicates_skipped AS duplicatesSkipped,
@@ -2745,13 +3006,7 @@ if ($route === '/api/local/status' && $method === 'GET') {
          ORDER BY b.created_at DESC LIMIT 12'
     )->fetchAll();
 
-    $visRow = $pdo->query(
-        "SELECT
-            SUM(CASE WHEN visibility = 'public' THEN 1 ELSE 0 END) AS pub_cnt,
-            SUM(CASE WHEN visibility = 'shared' THEN 1 ELSE 0 END) AS shr_cnt,
-            SUM(CASE WHEN visibility = 'private' THEN 1 ELSE 0 END) AS prv_cnt
-         FROM recipes"
-    )->fetch() ?: [];
+    $visRow = $stCounts['vis'];
     $turboStatus = api_mariadb_turbo_status($pdo);
 
     api_json([

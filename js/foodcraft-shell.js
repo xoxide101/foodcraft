@@ -105,13 +105,15 @@
         ['Keep', [Bt('Collections', I.folder, () => go('collections'), { big: true, title: 'Your cookbooks and lists, and who may see them' })]],
       ] },
       { id: 'cook', label: 'Cook', hue: '#c2410c', groups: [
-        ['Ideas', [Bt('What can I make?', I.bulb, () => go('ideas'), { big: true, title: 'Meal ideas from what you have and how you eat' })]],
+        ['Ideas', [Bt('What can I make?', I.bulb, () => { if (A()) A().state.ideasClassic = false; go('ideas'); }, { big: true, title: 'Recipes from what you have, sorted by how little is missing' }),
+                   Bt('Shopping list', I.checklist, () => window.FoodCraftPantry && FoodCraftPantry.showShopping(), { big: true, title: 'What you still need to buy' })]],
         ['Diet', [Bt('Make it fit', I.leaf, () => window.FoodCraftDiet && FoodCraftDiet.open(S().selectedRecipe), { big: true, title: 'Make the open recipe vegan, vegetarian, gluten-free… (rules in the browser, no AI needed)' }),
                   Bt('My diet', I.person, () => window.FoodCraftDiet && FoodCraftDiet.open(S().selectedRecipe || (S().recipes || [])[0]), { big: true, title: 'Choose how you eat: every recipe card then shows if it fits' })]],
         ['Change', [Bt('Change a recipe', I.sparkle, () => go('remix'), { big: true, title: 'Adapt a recipe with the AI, or mix two recipes' })]],
       ] },
       { id: 'manage', label: 'Manage', hue: '#6d28d9', show: isOwner, groups: [
         ['Sort', [Bt('Categories & tags', I.tag, () => go('taxonomy'), { big: true })]],
+        ['Speed', [Bt('Speed up', I.bolt, () => window.FoodCraftPantry && FoodCraftPantry.openSpeed(), { big: true, title: 'Sort columns, indexes and the ingredient index: faster pages and What can I make?' })]],
         ['Database', [{ col: [Bt('Import recipes', I.import, () => go('storage', 'import')), Bt('Statistics', I.chart, () => go('storage', 'stats')), Bt('Turbo & indexes', I.bolt, () => go('storage', 'turbo'))] },
                       { col: [Bt('Record test', I.check, () => go('storage', 'testing')), Bt('Tidy & sort', I.clear, () => go('storage', 'cleanup')), Bt('Config & scripts', I.code, () => go('storage', 'deploy'))] }]],
         ['Setup', [Bt('Setup & AI', I.gear, () => go('setup'), { big: true, title: 'Owner, people and the local AI (browser first, then your own llama.cpp or Ollama)' }),
