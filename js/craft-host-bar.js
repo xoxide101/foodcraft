@@ -26,7 +26,7 @@
 #chbar .chb-name{flex:0 1 auto;min-width:40px;overflow:hidden;text-overflow:ellipsis;font-weight:600;margin-right:4px}
 #chbar .chb-msg{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:#9aa0b0;font-size:12px}#chbar .chb-msg.bad{color:#f07070}
 html.chbarred body>canvas,html.chbarred #${CSS.escape(canvas ? canvas.id : 'x')}{position:fixed!important;top:34px!important;left:var(--craft-rail,0px)!important;right:0!important;bottom:0!important;width:calc(100% - var(--craft-rail,0px))!important;height:calc(100% - 34px)!important;inset:auto}
-html.chbarred.chpage body{padding-top:34px!important;padding-left:var(--craft-rail,0px)!important;box-sizing:border-box}
+html.chbarred.chpage body{padding-top:34px!important;box-sizing:border-box}
 @media(max-width:700px){#chbar .lb{display:none}}`;
   document.head.append(css); document.documentElement.classList.add('chbarred'); if (MODE === 'page') document.documentElement.classList.add('chpage');
   const bar = document.createElement('div'); bar.id = 'chbar'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Craft account and My files');
