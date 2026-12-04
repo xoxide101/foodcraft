@@ -138,7 +138,7 @@
     }
     const sel = getSelection(); if (!sel.rangeCount) return { word: '' };
     const r = sel.getRangeAt(0);
-    if (!r.collapsed) { const rr = r.cloneRange(); return { word: String(sel).trim(), select: () => { el.focus(); sel.removeAllRanges(); sel.addRange(rr); } }; }
+    if (!r.collapsed) { const rr = r.cloneRange(), all = String(sel), lead = /^\s*/.exec(all)[0], trail = /\s*$/.exec(all)[0]; return { word: all.trim(), lead, trail, select: () => { el.focus(); sel.removeAllRanges(); sel.addRange(rr); } }; }
     const n = r.startContainer; if (n.nodeType !== 3) return { word: '' };
     const v = n.data; let a = r.startOffset, b = a;
     while (a > 0 && WCH.test(v[a - 1])) a--; while (b < v.length && WCH.test(v[b])) b++;
@@ -191,7 +191,7 @@
     if (!info || (!info.defs.length && !info.synonyms.length)) p.append(el('div', 'cw-lbl', info && info.known ? 'No definition yet.' : 'Not in the library.'));
     if (info) {
       info.defs.forEach(([pos, t]) => { const d = el('div', 'cw-def'); if (pos) d.append(el('span', 'cw-pos', pos)); d.append(t); p.append(d); });
-      const swap = (w) => () => { at.select(); put(w); close(); };
+      const swap = (w) => () => { at.select(); put((at.lead || '') + w + (at.trail || '')); close(); };
       [['Synonyms (click to use)', info.synonyms], ['Opposites', info.opposites], ['Slang and informal', info.slang], ['Related', info.related.slice(0, 24)]].forEach(([lbl, list]) => {
         if (!list.length) return;
         p.append(el('div', 'cw-lbl', lbl));
@@ -281,7 +281,8 @@
     if (!info || (!info.defs.length && !info.synonyms.length)) p.append(el('div', 'cw-lbl', info && info.known ? 'No definition yet.' : 'Not in the library.'));
     if (info) {
       info.defs.forEach(([ps, t]) => { const d = el('div', 'cw-def'); if (ps) d.append(el('span', 'cw-pos', ps)); d.append(t); p.append(d); });
-      const swap = (w) => async () => { await hx('select.range', keep); const now = await hx('document.selection'); if (now && now.text === s.text) await hx('text.insert', { text: w }); close(); };
+      const lead = /^\s*/.exec(s.text)[0], trail = /\s*$/.exec(s.text)[0];   // a double-click takes the space after the word too: keep it
+      const swap = (w) => async () => { await hx('select.range', keep); const now = await hx('document.selection'); if (now && now.text === s.text) await hx('text.insert', { text: lead + w + trail }); close(); };
       [['Synonyms (click to use)', info.synonyms], ['Opposites', info.opposites], ['Slang and informal', info.slang], ['Related', info.related.slice(0, 24)]].forEach(([lbl, list]) => {
         if (!list.length) return;
         p.append(el('div', 'cw-lbl', lbl));
