@@ -263,7 +263,7 @@
   }
 
   // Diet letters for every recipe: V vegan, v vegetarian, K keto… A plain letter = fits as it is;
-  // a letter with a small ⊘ over it = not as it is (the tip says if swaps would make it fit).
+  // the line below, dimmed = not as it is (the tip says if swaps would make it fit).
   const LETTER_ORDER = ['vegan', 'vegetarian', 'pescatarian', 'keto', 'gluten-free', 'dairy-free', 'egg-free', 'soy-free', 'nut-free', 'peanut-free', 'no-pork', 'no-alcohol', 'low-sugar'];
   const lcache = new Map();
   function letterResults(recipe) {
@@ -276,16 +276,20 @@
     }
     return r;
   }
+  // Two lines, each letter in its own column on both: fits on the top line (bold), not as it is on the line below (dim).
   function letters(recipe) {
     const wrap = mk('span', 'fcd-letters');
+    const yes = mk('span', 'fcd-lrow fcd-lrow-yes'), no = mk('span', 'fcd-lrow fcd-lrow-no');
+    wrap.append(yes, no);
     for (const r of letterResults(recipe)) {
       const ok = r.verdict === 'fits';
       const e = mk('span', 'fcd-l' + (ok ? '' : ' fcd-l-no'), r.letter);
+      const gap = mk('span', 'fcd-l fcd-l-gap', ' ');
+      (ok ? yes : no).append(e); (ok ? no : yes).append(gap);
       const allergy = DIETS[r.id].allergy || ['gluten-free', 'soy-free', 'egg-free', 'dairy-free'].includes(r.id);
       e.title = r.letter + ' = ' + r.label + ': ' + (ok ? (allergy ? 'none listed in the ingredients (check labels of ready-made parts if it is an allergy)' : 'fits as it is')
         : r.blocked ? 'not a match (' + r.blocked + ' ingredient' + (r.blocked === 1 ? '' : 's') + ' with no swap)'
         : 'not as it is; ' + r.flagged + ' swap' + (r.flagged === 1 ? '' : 's') + ' would make it fit (Make it fit)');
-      wrap.append(e);
     }
     return wrap;
   }
@@ -293,11 +297,11 @@
   // The key, always shown above the recipes: what each letter means, and how a card shows fits / not.
   function key() {
     const k = mk('div', 'fcd-key');
-    k.title = 'Every recipe shows all the diet letters: bold = fits as it is, dim with ⊘ = not as it is (hover a letter for swaps)';
+    k.title = 'Every recipe shows all the diet letters, each in its own column: top line = yes, this recipe is; line below (dim) = no, not as it is (hover a letter to see if swaps would make it fit)';
     for (const d of LETTER_ORDER) { const i = mk('span'); i.append(mk('b', null, DIETS[d].letter), DIETS[d].label.replace(/ \(.*\)/, '')); k.append(i); }
     const how = mk('span', 'fcd-key-how');
     const y = mk('span', 'fcd-l', 'V'), n = mk('span', 'fcd-l fcd-l-no', 'V');
-    how.append('·', y, 'fits', n, 'not as it is');
+    how.append('·', y, 'top line: yes, it is', n, 'line below, dim: no, not as it is');
     k.append(how);
     return k;
   }
@@ -308,16 +312,15 @@
     const st = mk('style'); st.id = 'fcd-css';
     st.textContent = `
       .fcd-badge{font:600 11px/1 system-ui,"Segoe UI",sans-serif;padding:3px 7px;border-radius:999px;white-space:nowrap}
-      .fcd-letters{display:inline-flex;gap:1px;align-items:center;flex-wrap:nowrap;vertical-align:middle}
+      .fcd-letters{display:inline-flex;flex-direction:column;gap:0;vertical-align:middle}
+      .fcd-lrow{display:flex;gap:1px;flex-wrap:nowrap}
       .fcd-l{position:relative;display:inline-block;width:12px;height:13px;font:700 10.5px/13px system-ui,"Segoe UI",sans-serif;text-align:center;color:currentColor}
       .fcd-l:not(.fcd-l-no){color:#1d7a45;font-weight:800}
       html.dark .fca-card-diets .fcd-l:not(.fcd-l-no),html.dark .fca-table .fcd-l:not(.fcd-l-no),html.dark .fcd-key .fcd-l:not(.fcd-l-no){color:#4cc38a}
-      .fcd-l-no{opacity:.3}
+      .fcd-l-no{opacity:.38;font-weight:500}
       .fcd-key{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center;font:500 11.5px/1.4 system-ui,"Segoe UI",sans-serif;color:var(--fc-muted);margin:0 0 10px}
       .fcd-key b{font-weight:800;color:var(--fc-ink);margin-right:3px}
       .fcd-key .fcd-key-how{display:inline-flex;align-items:center;gap:4px}
-      .fcd-l-no::after{content:"";position:absolute;left:0;top:0.5px;width:10px;height:10px;margin:0 0 0 0.5px;border:1px solid #c0392b;border-radius:50%;
-        background:linear-gradient(to top right,transparent calc(50% - .6px),#c0392b calc(50% - .6px),#c0392b calc(50% + .6px),transparent calc(50% + .6px))}
       .fcd-fits{background:var(--fc-accent-soft);color:var(--fc-accent-text)}
       .fcd-swaps{background:var(--fc-warn-soft);color:var(--fc-warn)}
       .fcd-no{background:var(--fc-danger-soft);color:var(--fc-danger)}
