@@ -184,20 +184,36 @@ on hold today) in Container Station, with three parts:
 - [ ] **Title marks clean-up** (how titles look, not how they sort): the user may do it by hand first. Survey on .41:
       start with a mark 866 · `--` 1,173 · `~` 248 · repeated marks 1,378 · ! inside 2,449 · ? inside 305 (some are broken
       letters, "Zh?U") · symbols `*#[]` 3,755 (contest tags like `#5FIX`) · emoji 21.
-- [ ] **Diet sets: one number for every combination of the 13 diet letters.** Each letter is one bit; a recipe's set is the
-      sum, 0–8191, so every combination has its own number and the number reads back into its letters (no clashes).
+- [ ] **Reports and Sets (a subsystem; the user, 2026-12-06: "part of the reporting system and ways to create sets…
+      and add them to custom sets").**
+      - **Sets, three kinds**, all in one list with copyable IDs (`S-####`):
+        - *Rule sets*: made from criteria (diet letters, category, cuisine, time, ingredients…). The rule parts are
+          lines in a small table (`fc_set_rule`: set, field, test, value), never a text list; the members are worked out.
+        - *Hand sets*: recipes added one by one, or many at once from a search, a slice of a chart or a selection
+          (`fc_set_recipe`: set, recipe, added by, when).
+        - *Mixed*: a rule plus hand-added and hand-removed recipes (exceptions by hand).
+        - A recipe can be in any number of sets (Collections stay as they are: one per recipe, for sharing).
+        - Sets can be combined into new sets: and / or / but not.
+      - **Diet sets, the built-in rule sets: one number for every combination of the 13 diet letters.** Each letter is one
+        bit; a recipe's set is the sum, 0–8191, so every combination has its own number and reads back into its letters.
 
-      | Bit | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
-      |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-      | Letter | K keto | G gluten-free | D dairy-free | E egg-free | N tree-nut-free | n peanut-free | A no alcohol | s no added sugar | V vegan | v vegetarian | P pescatarian | S soy-free | H no pork |
-      | Value | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | 1024 | 2048 | 4096 |
+        | Bit | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+        |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+        | Letter | K keto | G gluten-free | D dairy-free | E egg-free | N tree-nut-free | n peanut-free | A no alcohol | s no added sugar | V vegan | v vegetarian | P pescatarian | S soy-free | H no pork |
+        | Value | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | 1024 | 2048 | 4096 |
 
-      - `recipes.diet_mask` SMALLINT UNSIGNED, copied to `recipe_list` and indexed.
-      - `fc_diet_set` (small reference table, one line per set that occurs): mask (key), letters (`G·V·S`), label,
-        recipe count, copyable ID `D-2306`.
-      - Has at least these diets: `diet_mask & want = want`. Exactly this set: `diet_mask = 2306`.
-      - Bit numbers never move; a new diet takes bit 13 and on, old numbers stay right.
-      - Saved sets: a person (household member) keeps their set as a number; "make it fit" works out the missing bits.
+        - `recipes.diet_mask` SMALLINT UNSIGNED, copied to `recipe_list` and indexed; `fc_diet_set` (one line per set that
+          occurs: mask, letters `G·V·S`, label, recipe count, ID `D-2306`).
+        - At least these diets: `diet_mask & want = want`. Exactly this set: `diet_mask = 2306`.
+        - The letters imply each other (vegan ⇒ vegetarian + dairy-free + egg-free; vegetarian ⇒ no pork…), so only
+          possible sets are counted as gaps.
+        - Bit numbers never move; a new diet takes bit 13 and on.
+      - **Reports** (a Reports page; every chart is clickable into the recipes behind it, and any slice can be saved as a set):
+        - Coverage pie: recipes that match no diet set at all vs matched.
+        - The biggest sets, and the long tail.
+        - Gaps: possible sets with no recipes, with the nearest sets (one or two letters away) and *Make it fit*.
+        - The same charts by category, cuisine, source, or inside any set.
+        - Household members keep their diet set as a number; reports show what fits each person and the whole household.
 - [ ] **Standards for the whole database** (draft with counts first): full unit names or one set of short forms; fraction
       repair (the source lost the slash: "12 lb" = 1/2 lb, "1 14 cups" = 1 1/4 cups); the same rules for every import.
 - [ ] **One-time copy .41 → .8** (2026-12-06): .41 is the work copy. Dump 4.3 GB in 33 s; load into `foodcraft_new` on .8,
