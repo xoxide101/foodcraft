@@ -182,6 +182,48 @@ body {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   margin-top: 12px; padding-top: 9px; border-top: 1px solid var(--fc-edge); font-size: 11.5px;
 }
+/* Index cards (3×5): paper keeps its own colours in light and dark, like a real card */
+.fci-grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+.fci { position: relative; aspect-ratio: 5 / 3; display: flex; flex-direction: column; overflow: hidden; cursor: pointer;
+  color: #2b2b2b; box-shadow: 0 1px 2px rgba(0,0,0,.14); transition: transform .12s, box-shadow .12s; font-family: "Plus Jakarta Sans", sans-serif; }
+.fci:hover { transform: translateY(-2px); box-shadow: 0 5px 12px rgba(0,0,0,.18); }
+.fci-red { --fci-c: #d9534f; } .fci-orange { --fci-c: #e8873a; } .fci-yellow { --fci-c: #e0b62f; }
+.fci-green { --fci-c: #6aa84f; } .fci-blue { --fci-c: #4a86c5; } .fci-purple { --fci-c: #8e6cc0; }
+.fci-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.fci-title { margin: 0; font-size: 17px; line-height: 1.25; font-weight: 600; color: #222; flex: 1; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fci-time { font-size: 11px; color: #777; white-space: nowrap; }
+.fci-body { flex: 1; min-height: 0; overflow: hidden; }
+.fci-ings { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; margin: 0; padding: 0; list-style: none; }
+.fci-ings li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fci-ings strong { font-weight: 600; }
+.fci-more { color: #888; }
+.fci-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; color: #666; padding-top: 4px; }
+.fci-foot > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fci-acts { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.fci-remix { border: 0; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; padding: 2px 5px; border-radius: 4px; }
+.fci-remix:hover { background: rgba(0,0,0,.07); }
+/* Classic: white card, colour stripe, red header line, faint blue rules */
+.fci-classic { background: #fdfdfb; border: 1px solid #d8d6cf; border-left: 7px solid var(--fci-c); padding: 9px 14px 7px 12px; }
+.fci-classic .fci-head { border-bottom: 1.5px solid #d9534f; padding-bottom: 2px; }
+.fci-classic .fci-body { font-size: 13px; line-height: 22px;
+  background-image: repeating-linear-gradient(to bottom, transparent 0 21px, #bcd0e6 21px 22px); }
+/* Simple: off-white, centred serif, small colour tab at the top */
+.fci-simple { background: #f6f5f1; border: 1px solid #d6d4cc; padding: 9px 18px 7px; font-family: Georgia, "Fraunces", serif; }
+.fci-tab { position: absolute; top: 0; right: 18px; width: 28px; height: 11px; background: var(--fci-c); }
+.fci-kicker { text-align: center; font-size: 11px; letter-spacing: 3px; color: #444; }
+.fci-simple .fci-head { justify-content: center; border-bottom: .5px solid #888; }
+.fci-simple .fci-title { text-align: center; font-style: italic; font-weight: 400; }
+.fci-simple .fci-meta { text-align: center; font-size: 11px; font-style: italic; color: #666; margin: 3px 0 4px; }
+.fci-label { text-align: center; font-size: 9.5px; letter-spacing: 2px; color: #555; margin-bottom: 1px; }
+.fci-simple .fci-ings li { border-bottom: .5px solid #bbb; line-height: 20px; font-size: 12.5px; }
+.fci-simple .fci-foot { font-style: italic; }
+/* Lettering: handwritten title, or handwritten everywhere */
+.fci-hand-mixed .fci-title, .fci-hand-hand .fci-title { font-family: "Kalam", cursive; font-weight: 700; font-style: normal; }
+.fci-hand-hand .fci-body, .fci-hand-hand .fci-meta, .fci-hand-hand .fci-foot > span:first-child { font-family: "Kalam", cursive; font-style: normal; }
+.fci-hand-hand.fci-classic .fci-body { font-size: 13.5px; }
+.fci-hand-hand .fci-ings strong { font-weight: 700; }
+
 .fca-vis-public { color: var(--fc-accent-text); font-weight: 500; }
 .fca-vis-shared { color: var(--fc-warn); font-weight: 500; }
 .fca-vis-private { color: var(--fc-muted); font-weight: 500; }

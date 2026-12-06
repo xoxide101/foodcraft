@@ -439,6 +439,8 @@ export function mountFoodCraftApp(rootEl, options = {}) {
     totalPages: 1,
     letterCounts: {},
     viewMode: 'cards',
+    cardStyle: (function () { try { return localStorage.getItem('foodcraft.cardStyle') || 'classic'; } catch (e) { return 'classic'; } })(),   // classic | simple | plain
+    cardHand: (function () { try { return localStorage.getItem('foodcraft.cardHand') || 'mixed'; } catch (e) { return 'mixed'; } })(),       // typed | mixed | hand
     showFilters: false,
     filters: {
       q: '',
@@ -1767,6 +1769,14 @@ export function mountFoodCraftApp(rootEl, options = {}) {
         el('button', { type: 'button', className: state.viewMode === 'preview' ? 'active' : '', text: '◫ Preview', onClick: () => { state.viewMode = 'preview'; render(); } }),
         el('button', { type: 'button', className: state.viewMode === 'list' ? 'active' : '', text: '☰ List', onClick: () => { state.viewMode = 'list'; render(); } }),
       ]),
+      state.viewMode === 'cards' ? el('select', {
+        className: 'fca-select', title: 'Card look',
+        onChange: (e) => { state.cardStyle = e.target.value; try { localStorage.setItem('foodcraft.cardStyle', state.cardStyle); } catch (x) {} render(); },
+      }, [['classic', '🗂 Classic card'], ['simple', '🗂 Simple card'], ['plain', '▭ Plain']].map(([v, t]) => el('option', { value: v, text: t, selected: state.cardStyle === v }))) : null,
+      state.viewMode === 'cards' && state.cardStyle !== 'plain' ? el('select', {
+        className: 'fca-select', title: 'Lettering on the cards',
+        onChange: (e) => { state.cardHand = e.target.value; try { localStorage.setItem('foodcraft.cardHand', state.cardHand); } catch (x) {} render(); },
+      }, [['typed', 'Aa Typed'], ['mixed', '✎ Handwritten title'], ['hand', '✎ Handwritten']].map(([v, t]) => el('option', { value: v, text: t, selected: state.cardHand === v }))) : null,
       el('button', {
         type: 'button',
         className: 'fca-btn' + (state.showFilters ? ' fca-btn-primary' : ''),
@@ -1881,7 +1891,9 @@ export function mountFoodCraftApp(rootEl, options = {}) {
     }
 
     if (state.viewMode === 'cards') {
-      nodes.push(el('div', { className: 'fca-cards-grid' }, state.recipes.map((r) => renderRecipeCard(r))));
+      const idx = state.cardStyle === 'classic' || state.cardStyle === 'simple';
+      if (idx && state.cardHand !== 'typed') loadCardFont();
+      nodes.push(el('div', { className: 'fca-cards-grid' + (idx ? ' fci-grid' : '') }, state.recipes.map((r) => idx ? renderIndexCard(r) : renderRecipeCard(r))));
     } else if (state.viewMode === 'list') {
       nodes.push(el('div', { className: 'fca-table-wrap' }, [
         el('table', { className: 'fca-table' }, [
@@ -1958,6 +1970,74 @@ export function mountFoodCraftApp(rootEl, options = {}) {
     }
 
     return el('div', null, nodes);
+  }
+
+  // ── Index cards (3×5, like a Rolodex card): Classic = white, red header line, blue rules, colour stripe;
+  //    Simple = off-white, centred serif, small colour tab. The colour says what kind of dish it is.
+  const CARD_HUES = [   // first match wins; later this comes from the Dish tree's top branches
+    ['yellow', 'Sweets and baking', /dessert|cake|cookie|pastr|pie\b|candy|sweet|frosting|fudge/],
+    ['orange', 'Breads and breakfast', /bread|dough|pancake|waffle|breakfast|brunch|egg|muffin|biscuit/],
+    ['green', 'Salads and sides', /salad|side|vegetable|bowl|potato|grain|rice/],
+    ['blue', 'Soups, drinks and seafood', /soup|stew|chili|broth|drink|smoothie|beverage|seafood|fish/],
+    ['purple', 'Sauces and starters', /sauce|dressing|condiment|dip|appetizer|snack|starter|jam|jelly|preserve/],
+    ['red', 'Main dishes', /./],
+  ];
+  function cardHue(r) {
+    const t = ((r.category || '') + ' ' + (r.subcategory || '')).toLowerCase();
+    return CARD_HUES.find((h) => h[2].test(t)) || CARD_HUES[CARD_HUES.length - 1];
+  }
+  let cardFontAsked = false;
+  function loadCardFont() {   // the handwriting font is only fetched when a card needs it
+    if (cardFontAsked) return; cardFontAsked = true;
+    const l = document.createElement('link'); l.rel = 'stylesheet';
+    l.href = 'https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&display=swap';
+    document.head.appendChild(l);
+  }
+  function renderIndexCard(r) {
+    const totalMin = (r.prepMinutes || 0) + (r.cookMinutes || 0);
+    const ings = Array.isArray(r.ingredients) ? r.ingredients : [];
+    const hue = cardHue(r);
+    const simple = state.cardStyle === 'simple';
+    const vis = r.visibility || 'public';
+    const visIcon = vis === 'public' ? '🌐' : vis === 'shared' ? '👥' : '🔒';
+    const shown = ings.slice(0, simple ? 8 : 9);
+    const ingList = el('ul', { className: 'fci-ings' }, [
+      ...shown.map((ing) => el('li', { title: ((ing.amount ? ing.amount + ' ' : '') + (ing.item || '')).trim() }, [
+        ing.amount ? el('strong', { text: ing.amount + ' ' }) : null, ing.item || '',
+      ])),
+      ings.length > shown.length ? el('li', { className: 'fci-more', text: '+' + (ings.length - shown.length) + ' more' }) : null,
+    ]);
+    const remix = el('button', {
+      type: 'button', className: 'fci-remix', text: '✨ Remix', title: 'Make your own version of this recipe',
+      onClick: (e) => { e.stopPropagation(); state.remixSourceId = String(r.id); state.activeTab = 'remix'; render(); },
+    });
+    const diet = window.FoodCraftDiet ? window.FoodCraftDiet.badge(r) : null;
+    return el('article', {
+      className: 'fci fci-' + (simple ? 'simple' : 'classic') + ' fci-hand-' + state.cardHand + ' fci-' + hue[0],
+      title: hue[1] + ' · ' + [r.category, r.subcategory].filter(Boolean).join(' · '),
+      onClick: () => { state.selectedRecipe = r; render(); },
+    }, simple ? [
+      el('span', { className: 'fci-tab' }),
+      el('div', { className: 'fci-kicker', text: 'RECIPE' }),
+      el('div', { className: 'fci-head' }, el('h3', { className: 'fci-title', text: r.title })),
+      el('div', { className: 'fci-meta', text: 'prep ' + (r.prepMinutes || 0) + 'm · cook ' + (r.cookMinutes || 0) + 'm · serves ' + (r.servings || 4) }),
+      el('div', { className: 'fci-label', text: 'INGREDIENTS' }),
+      el('div', { className: 'fci-body' }, ingList),
+      el('div', { className: 'fci-foot' }, [
+        el('span', { text: 'from the kitchen of: @' + (r.ownerUsername || 'owner') + ' ' + visIcon }),
+        el('span', { className: 'fci-acts' }, [diet, remix]),
+      ]),
+    ] : [
+      el('div', { className: 'fci-head' }, [
+        el('h3', { className: 'fci-title', text: r.title }),
+        el('span', { className: 'fci-time', text: totalMin + 'm · ' + (r.servings || 4) + ' srv' }),
+      ]),
+      el('div', { className: 'fci-body' }, ingList),
+      el('div', { className: 'fci-foot' }, [
+        el('span', { text: [r.category, r.subcategory].filter(Boolean).join(' · ') + ' · ' + visIcon }),
+        el('span', { className: 'fci-acts' }, [diet, remix]),
+      ]),
+    ]);
   }
 
   function renderRecipeCard(r) {
