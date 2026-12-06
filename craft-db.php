@@ -17,7 +17,7 @@
  */
 if (basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) { http_response_code(403); exit('Forbidden'); }
 
-const CRAFT_DB_VERSION = '2026-12-05';
+const CRAFT_DB_VERSION = '2026-12-05b';
 
 function craft_db_file(string $dir, string $app): string { return $dir . DIRECTORY_SEPARATOR . $app . '.databases.php'; }
 function craft_db_tmp(string $app, string $what): string { return sys_get_temp_dir() . "/craft-db-$app-$what.json"; }
@@ -56,13 +56,16 @@ function craft_db_list(string $dir, string $app, array $base): array {
         if ($e['name'] === '') $e['name'] = $e['host'];
         $out[] = $e;
     }
-    return ['ownFirst' => !array_key_exists('ownFirst', $saved) || !empty($saved['ownFirst']), 'servers' => $out];
+    return ['ownFirst' => !array_key_exists('ownFirst', $saved) || !empty($saved['ownFirst']), 'use' => (string)($saved['use'] ?? ''), 'servers' => $out];
 }
 
 /** the order requests try them in: the list order, with this server's own database first when ownFirst is on */
 function craft_db_order(array $L): array {
     $s = array_values(array_filter($L['servers'], fn ($e) => $e['enabled']));
     if ($L['ownFirst']) { $me = craft_db_me(); usort($s, fn ($a, $b) => ($b['host'] === $me) <=> ($a['host'] === $me)); }
+    // "Use this one" (chosen by hand) goes before everything; if it is down, the rest stand in until it is back
+    $use = (string)($L['use'] ?? '');
+    if ($use !== '') usort($s, fn ($a, $b) => ($b['id'] === $use) <=> ($a['id'] === $use));
     return $s;
 }
 
@@ -129,13 +132,13 @@ function craft_db_public(string $dir, string $app, array $base, bool $lan): arra
         $p = $st['servers'][$e['id']] ?? ['state' => 'unknown'];
         $out[] = ['id' => $e['id'], 'pos' => $i + 1, 'name' => $e['name'], 'host' => $lan ? $e['host'] : null, 'port' => $lan ? $e['port'] : null,
             'database' => $lan ? $e['database'] : null, 'user' => $lan ? $e['user'] : null, 'ownLogin' => $e['ownLogin'], 'enabled' => $e['enabled'],
-            'thisServer' => $e['host'] === ($st['me'] ?? ''), 'preferred' => $e['id'] === ($st['preferred'] ?? null), 'inUse' => $e['id'] === ($st['inUse'] ?? null)] + $p;
+            'thisServer' => $e['host'] === ($st['me'] ?? ''), 'preferred' => $e['id'] === ($st['preferred'] ?? null), 'chosen' => $e['id'] === $L['use'], 'inUse' => $e['id'] === ($st['inUse'] ?? null)] + $p;
     }
-    return ['app' => $app, 'version' => CRAFT_DB_VERSION, 'now' => time(), 'me' => $lan ? ($st['me'] ?? '') : null, 'ownFirst' => $L['ownFirst'], 'checkedAt' => $st['checkedAt'] ?? 0,
+    return ['app' => $app, 'version' => CRAFT_DB_VERSION, 'now' => time(), 'me' => $lan ? ($st['me'] ?? '') : null, 'ownFirst' => $L['ownFirst'], 'use' => $L['use'], 'checkedAt' => $st['checkedAt'] ?? 0,
         'listFile' => is_file(craft_db_file($dir, $app)) ? basename(craft_db_file($dir, $app)) : null, 'servers' => $out, 'activity' => craft_db_read(craft_db_tmp($app, 'activity'))];
 }
 
-/** change the list (owner only): add, update, remove, move up/down, on/off, ownFirst */
+/** change the list (owner only): add, update, remove, move up/down, on/off, ownFirst, use (pin one by hand) */
 function craft_db_change(string $dir, string $app, array $base, array $b): void {
     $f = craft_db_file($dir, $app);
     $saved = is_file($f) ? (include $f) : null;
@@ -155,6 +158,10 @@ function craft_db_change(string $dir, string $app, array $base, array $b): void 
     };
     if ($act === 'add') $saved['servers'][] = $clean($b);
     elseif ($act === 'ownFirst') $saved['ownFirst'] = !empty($b['on']);
+    elseif ($act === 'use') {   // pin one database by hand ('' = automatic again)
+        if ((string)($b['id'] ?? '') !== '' && $at === false) throw new InvalidArgumentException('That database is not in the list.');
+        if ((string)($b['id'] ?? '') === '') unset($saved['use']); else $saved['use'] = (string)$b['id'];
+    }
     else {
         if ($at === false) throw new InvalidArgumentException('That database is not in the list.');
         if ($act === 'update') { $n = $clean($b + $saved['servers'][$at]); if (!isset($n['password']) && !empty($b['keepPassword']) && isset($saved['servers'][$at]['password'])) $n['password'] = $saved['servers'][$at]['password']; $saved['servers'][$at] = $n; }

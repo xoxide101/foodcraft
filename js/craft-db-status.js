@@ -53,15 +53,17 @@
     const own = owner(); const n = s.servers.length;
     let h = '<table><tr><th></th><th>Database</th><th>Address</th><th>State</th><th class="cdb-num">Answer</th><th>Checked</th><th></th></tr>';
     s.servers.forEach((x, i) => {
-      h += '<tr><td><span class="cdb-dot cdb-' + x.state + '"></span></td><td><b>' + esc(x.name) + '</b>' + (x.preferred ? ' ★ preferred' : '') + (x.inUse ? ' ▶ in use' : '') + (x.thisServer ? ' <span class="cdb-muted">(this server)</span>' : '')
+      h += '<tr><td><span class="cdb-dot cdb-' + x.state + '"></span></td><td><b>' + esc(x.name) + '</b>' + (x.chosen ? ' 📌 chosen' : x.preferred ? ' ★ preferred' : '') + (x.inUse ? ' ▶ in use' : '') + (x.thisServer ? ' <span class="cdb-muted">(this server)</span>' : '')
         + '</td><td class="cdb-mono">' + (x.host ? esc(x.host + ':' + x.port + '/' + x.database) + (x.user ? '<br><span class="cdb-muted">login ' + esc(x.user) + (x.ownLogin ? '' : ' (the app’s own)') + '</span>' : '') : '<span class="cdb-muted">hidden away from home</span>')
         + '</td><td class="' + (x.state === 'down' ? 'cdb-err' : x.state === 'unconfigured' ? 'cdb-warn' : '') + '">' + esc(WORD[x.state] || x.state) + (x.error ? '<br><span class="cdb-muted">' + esc(x.error) + '</span>' : '') + (x.version ? '<br><span class="cdb-muted">' + esc(x.version) + '</span>' : '')
         + '</td><td class="cdb-num">' + (x.ms != null ? x.ms + ' ms' : '—') + '</td><td>' + ago(x.checkedAt) + '</td><td style="white-space:nowrap">'
-        + (own ? '<button data-a="up" data-id="' + x.id + '"' + (i ? '' : ' disabled') + ' title="Prefer it more">↑</button> <button data-a="down" data-id="' + x.id + '"' + (i < n - 1 ? '' : ' disabled') + ' title="Prefer it less">↓</button> '
+        + (own ? (x.chosen ? '<button data-a="use" data-id="" title="Go back to the automatic order">Automatic</button> ' : '<button data-a="use" data-id="' + x.id + '" title="Use this database for this app on this server (the others stand in only if it is down)">Use this one</button> ')
+          + '<button data-a="up" data-id="' + x.id + '"' + (i ? '' : ' disabled') + ' title="Prefer it more">↑</button> <button data-a="down" data-id="' + x.id + '"' + (i < n - 1 ? '' : ' disabled') + ' title="Prefer it less">↓</button> '
           + '<button data-a="enable" data-on="' + (x.enabled ? 0 : 1) + '" data-id="' + x.id + '">' + (x.enabled ? 'Off' : 'On') + '</button> <button data-a="edit" data-id="' + x.id + '">Edit</button> <button data-a="remove" data-id="' + x.id + '">✕</button>' : '')
         + '</td></tr>';
     });
-    h += '</table><p class="cdb-muted">Order = preference. ' + (s.ownFirst ? 'This server’s own database goes first (“own server first” is on).' : 'Own server first is off: the list order alone decides.') + ' Checked ' + ago(s.checkedAt) + (s.me ? ' from ' + esc(s.me) : '') + '.</p>';
+    const ch = s.servers.find((x) => x.chosen);
+    h += '</table><p class="cdb-muted">' + (ch ? '📌 Chosen by hand: <b>' + esc(ch.name) + '</b> goes first (the others stand in only if it is down). ' : '') + 'Order = preference. ' + (s.ownFirst ? 'This server’s own database goes first (“own server first” is on).' : 'Own server first is off: the list order alone decides.') + ' Checked ' + ago(s.checkedAt) + (s.me ? ' from ' + esc(s.me) : '') + '.</p>';
     if (own) {
       h += '<label><input type="checkbox" id="cdb-own" style="width:auto"' + (s.ownFirst ? ' checked' : '') + '> Own server first (each server uses its own database while it is alive)</label>'
         + '<h4 id="cdb-form-title">Add a database</h4><div class="cdb-form" id="cdb-form">'
