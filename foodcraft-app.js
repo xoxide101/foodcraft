@@ -1913,7 +1913,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
               el('td', { style: 'font-weight:600;', text: r.title }),
               el('td', { style: 'color:var(--fc-accent-text);', text: [r.category, r.subcategory].filter(Boolean).join(' · ') }),
               el('td', { text: r.cuisine || 'Global' }),
-              el('td', { className: 'fc-mono', text: ((r.prepMinutes || 0) + (r.cookMinutes || 0)) + 'm' }),
+              el('td', { className: 'fc-mono', title: timeTip(r), text: ((r.prepMinutes || 0) + (r.cookMinutes || 0)) + 'm' }),
               el('td', { style: 'white-space:nowrap;' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
               el('td', { className: 'fc-mono', style: 'font-size:11px;color:var(--fc-muted);', text: r.checksum ? r.checksum.slice(0, 8) : '—' }),
               el('td', { text: (r.visibility || 'public') + ' · @' + (r.ownerUsername || 'owner') }),
@@ -1943,7 +1943,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
           }, [
             el('div', { className: 'fca-card-top' }, [
               el('span', { className: 'fca-card-cat', text: r.category || 'Main Dishes' }),
-              el('span', { className: 'fca-card-time', text: ((r.prepMinutes || 0) + (r.cookMinutes || 0)) + 'm' }),
+              el('span', { className: 'fca-card-time', title: timeTip(r), text: ((r.prepMinutes || 0) + (r.cookMinutes || 0)) + 'm' }),
             ]),
             el('div', { style: 'font-weight:600;margin-top:4px;', text: r.title }),
             el('div', { className: 'fca-card-diets' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
@@ -1998,6 +1998,10 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
     l.href = 'https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&display=swap';
     document.head.appendChild(l);
   }
+  // Hover tips for anything shortened (minutes, srv, ing, the visibility icons, "+N more")
+  const VIS_TIP = { public: 'Public: anyone can see this recipe', shared: 'Shared: only the people it is shared with', private: 'Private: only you' };
+  function timeTip(r) { return 'Ready in ' + ((r.prepMinutes || 0) + (r.cookMinutes || 0)) + ' minutes (prep ' + (r.prepMinutes || 0) + ' min, cook ' + (r.cookMinutes || 0) + ' min)'; }
+  function moreTip(list, from) { return 'Also: ' + list.slice(from).map((i) => ((i.amount ? i.amount + ' ' : '') + (i.item || '')).trim()).join(' · ') + ' (click the card for all)'; }
   function renderIndexCard(r) {
     const totalMin = (r.prepMinutes || 0) + (r.cookMinutes || 0);
     const ings = Array.isArray(r.ingredients) ? r.ingredients : [];
@@ -2010,7 +2014,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
       ...shown.map((ing) => el('li', { title: ((ing.amount ? ing.amount + ' ' : '') + (ing.item || '')).trim() }, [
         ing.amount ? el('strong', { text: ing.amount + ' ' }) : null, ing.item || '',
       ])),
-      ings.length > shown.length ? el('li', { className: 'fci-more', text: '+' + (ings.length - shown.length) + ' more' }) : null,
+      ings.length > shown.length ? el('li', { className: 'fci-more', title: moreTip(ings, shown.length), text: '+' + (ings.length - shown.length) + ' more' }) : null,
     ]);
     const remix = el('button', {
       type: 'button', className: 'fci-remix', text: '✨ Remix', title: 'Make your own version of this recipe',
@@ -2032,23 +2036,23 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
       el('span', { className: 'fci-tab' }),
       el('div', { className: 'fci-kicker', text: 'RECIPE' }),
       el('div', { className: 'fci-head' }, el('h3', { className: 'fci-title', text: r.title })),
-      el('div', { className: 'fci-meta', text: 'prep ' + (r.prepMinutes || 0) + 'm · cook ' + (r.cookMinutes || 0) + 'm · serves ' + (r.servings || 4) }),
+      el('div', { className: 'fci-meta', title: timeTip(r) + ' · serves ' + (r.servings || 4), text: 'prep ' + (r.prepMinutes || 0) + 'm · cook ' + (r.cookMinutes || 0) + 'm · serves ' + (r.servings || 4) }),
       el('div', { className: 'fci-label', text: 'INGREDIENTS' }),
       el('div', { className: 'fci-body' }, ingList),
       el('div', { className: 'fci-diets' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
       el('div', { className: 'fci-foot' }, [
-        el('span', { text: 'from the kitchen of: @' + (r.ownerUsername || 'owner') + ' ' + visIcon }),
+        el('span', null, ['from the kitchen of: @' + (r.ownerUsername || 'owner') + ' ', el('span', { title: VIS_TIP[vis] || vis, text: visIcon })]),
         el('span', { className: 'fci-acts' }, [diet, remix, flipBtn(true)]),
       ]),
     ] : [
       el('div', { className: 'fci-head' }, [
         el('h3', { className: 'fci-title', text: r.title }),
-        el('span', { className: 'fci-time', text: totalMin + 'm · ' + (r.servings || 4) + ' srv' }),
+        el('span', { className: 'fci-time', title: timeTip(r) + ' · serves ' + (r.servings || 4), text: totalMin + 'm · ' + (r.servings || 4) + ' srv' }),
       ]),
       el('div', { className: 'fci-body' }, ingList),
       el('div', { className: 'fci-diets' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
       el('div', { className: 'fci-foot' }, [
-        el('span', { text: [r.category, r.subcategory].filter(Boolean).join(' · ') + ' · ' + visIcon }),
+        el('span', null, [[r.category, r.subcategory].filter(Boolean).join(' · ') + ' · ', el('span', { title: VIS_TIP[vis] || vis, text: visIcon })]),
         el('span', { className: 'fci-acts' }, [diet, remix, flipBtn(true)]),
       ]),
     ];
@@ -2093,11 +2097,11 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
           el('span', { className: 'fca-card-cat', text: catLine }),
           el('span', { style: 'display:inline-flex;gap:6px;align-items:center;' }, [
             window.FoodCraftDiet ? window.FoodCraftDiet.badge(r) : null,   // fits your diet? (js/foodcraft-diet.js)
-            el('span', { className: 'fca-card-time', text: totalMin + 'm' }),
+            el('span', { className: 'fca-card-time', title: timeTip(r), text: totalMin + 'm' }),
           ]),
         ]),
         el('h3', { className: 'fca-card-title', text: r.title }),
-        el('div', { className: 'fca-card-meta', text: ings.length + ' ing · ' + (r.servings || 4) + ' srv · ' + (r.cuisine || 'Global') }),
+        el('div', { className: 'fca-card-meta', title: ings.length + ' ingredients · serves ' + (r.servings || 4) + ' · ' + (r.cuisine || 'Global') + ' cooking', text: ings.length + ' ing · ' + (r.servings || 4) + ' srv · ' + (r.cuisine || 'Global') }),
         el('div', { className: 'fca-card-diets' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
         el('ul', { className: 'fca-card-ings' }, [
           ...ings.slice(0, 2).map((ing) =>
@@ -2107,7 +2111,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
               ing.item || '',
             ])
           ),
-          ings.length > 2 ? el('li', { style: 'color:var(--fc-faint);', text: '+' + (ings.length - 2) + ' more' }) : null,
+          ings.length > 2 ? el('li', { style: 'color:var(--fc-faint);', title: moreTip(ings, 2), text: '+' + (ings.length - 2) + ' more' }) : null,
         ]),
       ]),
       el('div', { className: 'fca-card-foot' }, [

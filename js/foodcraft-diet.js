@@ -281,7 +281,8 @@
     for (const r of letterResults(recipe)) {
       const ok = r.verdict === 'fits';
       const e = mk('span', 'fcd-l' + (ok ? '' : ' fcd-l-no'), r.letter);
-      e.title = r.letter + ' = ' + r.label + ': ' + (ok ? 'fits as it is'
+      const allergy = DIETS[r.id].allergy || ['gluten-free', 'soy-free', 'egg-free', 'dairy-free'].includes(r.id);
+      e.title = r.letter + ' = ' + r.label + ': ' + (ok ? (allergy ? 'none listed in the ingredients (check labels of ready-made parts if it is an allergy)' : 'fits as it is')
         : r.blocked ? 'not a match (' + r.blocked + ' ingredient' + (r.blocked === 1 ? '' : 's') + ' with no swap)'
         : 'not as it is; ' + r.flagged + ' swap' + (r.flagged === 1 ? '' : 's') + ' would make it fit (Make it fit)');
       wrap.append(e);
