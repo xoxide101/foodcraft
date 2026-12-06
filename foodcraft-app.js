@@ -457,7 +457,8 @@ export function mountFoodCraftApp(rootEl, options = {}) {
       sourceBatch: '',
     },
     selectedRecipe: null,
-    bigCard: null,   // the index card lifted out of the box, shown big
+    bigCard: null,
+    cardTextScale: (function () { try { return Number(localStorage.getItem('foodcraft.cardTextScale')) || 1; } catch (e) { return 1; } })(),   // A− / A+ on the big card   // the index card lifted out of the box, shown big
     previewRecipeId: null,
     categorizingBusy: false,
 
@@ -2003,7 +2004,23 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
   const VIS_TIP = { public: 'Public: anyone can see this recipe', shared: 'Shared: only the people it is shared with', private: 'Private: only you' };
   function timeTip(r) { return 'Ready in ' + ((r.prepMinutes || 0) + (r.cookMinutes || 0)) + ' minutes (prep ' + (r.prepMinutes || 0) + ' min, cook ' + (r.cookMinutes || 0) + ' min)'; }
   function moreTip(list, from) { return 'Also: ' + list.slice(from).map((i) => ((i.amount ? i.amount + ' ' : '') + (i.item || '')).trim()).join(' · ') + ' (click the card for all)'; }
-  // The big card: a huge index card of the same template, with writing the same size as on the small card (more room, not bigger letters)
+  // The big card: a huge index card of the same template. It fills the screen, and the writing grows with the screen
+  // (normal on a phone, bigger on a computer); A− / A+ nudge it and are remembered. zoom keeps the layout exact.
+  const TEXT_STEPS = [0.7, 0.8, 0.9, 1, 1.15, 1.3, 1.5, 1.75];
+  function bigCardFit() {
+    const targetW = Math.min(window.innerWidth * 0.92, window.innerHeight * 0.8 * 5 / 3);
+    const auto = Math.max(1, Math.min(3, targetW / 560));          // about 560 px of card per "normal size" of writing
+    const z = Math.max(0.6, auto * (state.cardTextScale || 1));
+    return { z: z.toFixed(3), w: Math.round(targetW / z) };          // the card still fills the same space after zoom
+  }
+  function fitBigCard() { const b = document.querySelector('.fci-big'); if (b) { const f = bigCardFit(); b.style.zoom = f.z; b.style.width = f.w + 'px'; } }
+  function nudgeText(dir) {
+    const i = TEXT_STEPS.indexOf(state.cardTextScale); const at = i < 0 ? 3 : i;
+    state.cardTextScale = TEXT_STEPS[Math.max(0, Math.min(TEXT_STEPS.length - 1, at + dir))];
+    try { localStorage.setItem('foodcraft.cardTextScale', String(state.cardTextScale)); } catch (x) {}
+    fitBigCard();
+  }
+  window.addEventListener('resize', fitBigCard);
   function renderBigCard() {
     const r = state.bigCard; if (!r) return null;
     const close = () => { state.bigCard = null; render(); };
@@ -2011,6 +2028,8 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
       el('div', { className: 'fci-big-wrap' }, [
         renderIndexCard(r, true),
         el('div', { className: 'fci-big-bar' }, [
+          el('button', { type: 'button', className: 'fca-btn', text: 'A−', title: 'Smaller writing on the card (remembered)', onClick: () => nudgeText(-1) }),
+          el('button', { type: 'button', className: 'fca-btn', text: 'A+', title: 'Bigger writing on the card (remembered)', onClick: () => nudgeText(1) }),
           el('button', { type: 'button', className: 'fca-btn', text: '☰ Full recipe page', title: 'Every detail, editing, sharing and Make it fit', onClick: () => { state.bigCard = null; state.selectedRecipe = r; render(); } }),
           el('button', { type: 'button', className: 'fca-btn', text: 'Close', title: 'Put the card back (Esc)', onClick: close }),
         ]),
@@ -2089,6 +2108,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
     return el('article', {
       className: 'fci fci-' + (simple ? 'simple' : 'classic') + ' fci-hand-' + state.cardHand + ' fci-' + hue[0] + (flippedCards.has(r.id) ? ' fci-flipped' : '') + (big ? ' fci-big' : ''),
       title: hue[1] + ' · ' + [r.category, r.subcategory].filter(Boolean).join(' · '),
+      style: big ? (() => { const f = bigCardFit(); return 'zoom:' + f.z + ';width:' + f.w + 'px'; })() : null,
       onClick: big ? null : () => { state.bigCard = r; render(); },
     }, el('div', { className: 'fci-inner' }, [
       el('div', { className: 'fci-face fci-front' }, front),
