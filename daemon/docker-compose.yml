@@ -1,0 +1,27 @@
+# foodcraft-worker: FoodCraft's background jobs (Speed up: sort columns, indexes, the ingredient index; later imports
+# and exports), so the web pages never do the heavy work. The same file on every server (.8 and .41).
+# Container Station > Applications > + Create > name: foodcraftworker > paste this > Validate > Create.
+#   (if the form insists on a Web URL Port: ON, Service = foodcraftworker, Port = 80; it only satisfies the form)
+#   - network_mode: host + FOODCRAFT_DB_HOST 127.0.0.1 = THIS server's own MariaDB on 3307 (each database gets its
+#     own indexes); the login comes from foodcraft.config.php in the folder (never in this file)
+#   - /share/Web works whatever the volume is called (CACHEDEV1 or 2)
+#   - progress: Web/craft/foodcraft/data/speedup-status-<server>.json; the Speed up window shows it; logs in
+#     Container Station (or: docker logs foodcraft-worker)
+#   - gentle: 2,000 recipes a step with a short pause; it waits (does not fail) while the database is down
+services:
+  foodcraftworker:
+    image: alpine:3.20
+    container_name: foodcraft-worker
+    restart: unless-stopped
+    network_mode: host
+    working_dir: /app
+    environment:
+      FOODCRAFT_DB_HOST: "127.0.0.1"
+    command: ["sh", "-c", "apk add --no-cache php83 php83-pdo php83-pdo_mysql php83-mbstring php83-ctype >/dev/null && exec php83 foodcraft-speedup-cli.php --worker"]
+    volumes:
+      - /share/Web/craft/foodcraft:/app
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"

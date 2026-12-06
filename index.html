@@ -386,7 +386,7 @@
             link.setAttribute('data-fc-app-css', '1');
             document.head.appendChild(link);
           }
-          return import('./foodcraft-app.js?v=20261205a').then(function (mod) {
+          return import('./foodcraft-app.js?v=20261205b').then(function (mod) {
             if (!mod || typeof mod.mountFoodCraftApp !== 'function') {
               throw new Error('foodcraft-app.js loaded without mountFoodCraftApp export.');
             }
@@ -599,6 +599,11 @@
                     state.storageMode = 'server_mysql';
                     if (showNoticeOnSuccess) {
                       state.notice = 'Verified! foodcraft.config.php is active and connected to ' + (resp.parsed.isMariaDb ? 'MariaDB' : 'MySQL') + ' (' + resp.parsed.settings.database + '). You are all set to go back to the Home Page!';
+                    }
+                    // the database is ready: go straight into the app (no "Launch" click); the basic vault list stays
+                    // only for when the server really is missing
+                    if (!showNoticeOnSuccess && initialTab !== 'server') {   // not when you opened Setup on purpose
+                      return launchFullFoodCraftApp().catch(function () { return refreshRecipes(); });
                     }
                     return refreshRecipes();
                   } else {

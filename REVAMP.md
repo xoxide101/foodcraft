@@ -152,3 +152,21 @@ on hold today) in Container Station, with three parts:
 - **db:** MariaDB with a larger buffer pool (most of the 8 GB).
 - **worker:** imports, index jobs and the CRC builder, so they never slow the pages.
 - **serving:** stays on .8: the PHP pages, pointed at the new database.
+
+## 2026-12-05 evening: into the Craft way (the user: the .8 FoodCraft was built before it came to Claude; clean it up for Craft)
+- [ ] 1. Who you are + what you may do: AccountCraft only (one login; per-app role none/member/admin + feature switches:
+      view, add, import, export, manage, speed up, AI). FoodCraft's users table = a profile link (craft_id) only.
+- [ ] 2. Retrieve and view: pages read from an index ("next 24 after this one", no OFFSET walk), totals / A–Z from a
+      summary table, start-up health = "is the database there?" (no COUNT of 2.2 million), admin skips the visibility check.
+- [x] 3a. Both servers, one code: foodcraft.config.php (and LibraryCraft's librarycraft.server.php) is ONE file on .8 and
+      .41 with a "use if": own database first, the other if it gives no MariaDB hello within 2 s (remembered 30 s).
+      Both files are on update-servers' never-copy list.
+- [ ] 3b. Heavy lifting on .41 (16 threads, 16 GB cache), copied to .8: MariaDB replication .41 (main) → .8 (follows).
+      AccountCraft's data into MariaDB too, so logins are the same on both.
+- [x] 4a. Background jobs in a container: foodcraft-worker (daemon/docker-compose.yml, alpine + php83): Speed up steps
+      1-3 gently, then new recipes every 10 min; progress in data/speedup-status-<server>.json. Runs on .41 for now.
+- [ ] 4b. Imports and exports become worker jobs too (the page queues, the worker does it, the page shows progress).
+- [ ] 4c. window.FoodCraft command layer; the old browser setup wizard (asks for the DB password) → a Craft Health page.
+      The start page now goes straight into the app when the database answers (no "Launch" click).
+- [ ] 5. A look-up engine (talk first): when asked for a PDF, picture or screenshot, it knows where to look up
+      definitions, settings, layouts, forms, books and other sources.
