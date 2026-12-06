@@ -53,11 +53,46 @@ function fcl_tables(PDO $pdo): void {
     $pdo->exec("CREATE TABLE IF NOT EXISTS fc_jobs (name VARCHAR(40) NOT NULL PRIMARY KEY, cursor_id BIGINT UNSIGNED NOT NULL DEFAULT 0, done TINYINT NOT NULL DEFAULT 0, info TEXT NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 }
 
+/** THE sort rule (user, 2026-12-06: marks must not change where a title sorts): every character that is not a letter,
+ *  digit or space is dropped, spaces squeezed, lower case. "*Peanut Brittle" → "peanut brittle", "?Chicken?…" → "chicken…",
+ *  "K~F~C" → "kfc". POSIX classes (no backslashes to lose between PHP and SQL); Unicode-aware in MariaDB 10.5 and 13. */
+function fc_key_sql(string $col = 'title'): string {
+    return "LOWER(LEFT(TRIM(REGEXP_REPLACE(REGEXP_REPLACE($col, '[^[:alnum:][:space:]]+', ''), '[[:space:]]+', ' ')), 64))";
+}
+/** the letter-bar letter: the first letter of the sort key; digits, other scripts and empty keys go under 0-9 (#) */
+function fc_letter_sql(string $col = 'title'): string {
+    $k = fc_key_sql($col);
+    return "IF(UPPER(LEFT($k, 1)) BETWEEN 'A' AND 'Z', UPPER(LEFT($k, 1)), '#')";
+}
+/** the same rule in PHP, for search words */
+function fc_key_php(string $s): string {
+    return mb_strtolower(trim(preg_replace('/\s+/u', ' ', preg_replace('/[^\p{L}\p{N}\s]+/u', '', $s))));
+}
+/** moves an older title_key / first_letter (plain LOWER(LEFT(TRIM(title)))) to the rule above, then refreshes recipe_list.
+ *  Returns what it did. The ALTER rebuilds the two title indexes (a few minutes on 2M recipes). */
+function fc_sortkey_upgrade(PDO $pdo): string {
+    $g = $pdo->query("SELECT GENERATION_EXPRESSION FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'recipes' AND column_name = 'title_key'")->fetchColumn();
+    if ($g === false || $g === null) {
+        // no column on recipes (the Speed-up has not run here): work the keys out from the titles themselves
+        $n = $pdo->exec('UPDATE recipe_list l JOIN recipes r ON r.id = l.id SET l.title_key = ' . fc_key_sql('r.title') . ', l.first_letter = ' . fc_letter_sql('r.title') . '
+            WHERE BINARY l.title_key <> BINARY ' . fc_key_sql('r.title') . ' OR l.first_letter <> ' . fc_letter_sql('r.title'));
+        return 'recipes has no title_key column; recipe_list: ' . (int)$n . ' lines re-keyed from the titles';
+    }
+    $did = 'already the new rule';
+    if (stripos((string)$g, 'regexp_replace') === false) {
+        $pdo->exec('ALTER TABLE recipes MODIFY COLUMN title_key VARCHAR(64) AS (' . fc_key_sql() . ') VIRTUAL, MODIFY COLUMN first_letter CHAR(1) AS (' . fc_letter_sql() . ') VIRTUAL');
+        $did = 'recipes: new sort rule';
+    }
+    $n = $pdo->exec('UPDATE recipe_list l JOIN recipes r ON r.id = l.id SET l.title_key = r.title_key, l.first_letter = r.first_letter
+        WHERE l.title_key <> r.title_key OR l.first_letter <> r.first_letter');
+    return $did . '; recipe_list: ' . (int)$n . ' lines re-keyed';
+}
+
 /** the SELECT that turns recipes into recipe_list lines (the same rules as the Speed-up's title_key / first_letter) */
 function fcl_select(string $where): string {
     return "SELECT id, owner_id, visibility, collection_id, COALESCE(source_batch, ''), COALESCE(category, ''), COALESCE(subcategory, ''),
-        COALESCE(cuisine, ''), COALESCE(prep_minutes, 0), COALESCE(cook_minutes, 0), LOWER(LEFT(TRIM(title), 64)),
-        IF(UPPER(LEFT(TRIM(title), 1)) BETWEEN 'A' AND 'Z', UPPER(LEFT(TRIM(title), 1)), '#'), created_at, updated_at
+        COALESCE(cuisine, ''), COALESCE(prep_minutes, 0), COALESCE(cook_minutes, 0), " . fc_key_sql() . ",
+        " . fc_letter_sql() . ", created_at, updated_at
         FROM recipes WHERE $where";
 }
 const FCL_COLS = '(id, owner_id, visibility, collection_id, source_batch, category, subcategory, cuisine, prep_minutes, cook_minutes, title_key, first_letter, created_at, updated_at)';

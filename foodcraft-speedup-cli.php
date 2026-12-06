@@ -53,8 +53,8 @@ function has_index(PDO $pdo, string $n): bool { $st = $pdo->prepare('SHOW INDEX 
 function sort_steps(PDO $pdo, callable $note): void {
     $cols = []; foreach ($pdo->query('SHOW COLUMNS FROM recipes')->fetchAll() as $c) $cols[strtolower($c['Field'])] = true;
     $add = [];
-    if (empty($cols['title_key'])) $add[] = 'ADD COLUMN title_key VARCHAR(64) AS (LOWER(LEFT(TRIM(title), 64))) VIRTUAL';
-    if (empty($cols['first_letter'])) $add[] = "ADD COLUMN first_letter CHAR(1) AS (IF(UPPER(LEFT(TRIM(title), 1)) BETWEEN 'A' AND 'Z', UPPER(LEFT(TRIM(title), 1)), '#')) VIRTUAL";
+    if (empty($cols['title_key'])) $add[] = 'ADD COLUMN title_key VARCHAR(64) AS (' . fc_key_sql() . ') VIRTUAL';
+    if (empty($cols['first_letter'])) $add[] = 'ADD COLUMN first_letter CHAR(1) AS (' . fc_letter_sql() . ') VIRTUAL';
     if ($add) { $note('1. adding the sort columns'); $t = microtime(true); $pdo->exec('ALTER TABLE recipes ' . implode(', ', $add)); say(sprintf('1. Sort columns added (%.1f s).', microtime(true) - $t)); }
     else say('1. Sort columns were already there.');
     foreach (['idx_recipes_title_key' => '(title_key, id)', 'idx_recipes_vis_letter' => '(visibility, first_letter, title_key)'] as $name => $def) {

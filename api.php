@@ -1768,8 +1768,8 @@ if ($route === '/api/speed/step' && $method === 'POST') {
     try {
         if ($task === 'columns') {
             $add = [];
-            if (!fc_has_col($pdo, 'title_key')) $add[] = 'ADD COLUMN title_key VARCHAR(64) AS (LOWER(LEFT(TRIM(title), 64))) VIRTUAL';
-            if (!fc_has_col($pdo, 'first_letter')) $add[] = "ADD COLUMN first_letter CHAR(1) AS (IF(UPPER(LEFT(TRIM(title), 1)) BETWEEN 'A' AND 'Z', UPPER(LEFT(TRIM(title), 1)), '#')) VIRTUAL";
+            if (!fc_has_col($pdo, 'title_key')) $add[] = 'ADD COLUMN title_key VARCHAR(64) AS (' . fc_key_sql() . ') VIRTUAL';
+            if (!fc_has_col($pdo, 'first_letter')) $add[] = 'ADD COLUMN first_letter CHAR(1) AS (' . fc_letter_sql() . ') VIRTUAL';
             if ($add) $pdo->exec('ALTER TABLE recipes ' . implode(', ', $add));
             api_json(['ok' => true, 'task' => $task, 'ms' => (int)((microtime(true) - $t0) * 1000), 'text' => $add ? 'Sort columns added.' : 'Sort columns were already there.']);
         }
@@ -1942,9 +1942,20 @@ if ($route === '/api/recipes' && $method === 'GET') {
         }
     } else {
         if ($q !== '') {
-            $like = '%' . $q . '%';
-            $clauses[] = '(r.title LIKE ? OR r.description LIKE ? OR r.cuisine LIKE ? OR r.ingredients_text LIKE ? OR r.lifestyle_tags_text LIKE ?)';
-            array_push($params, $like, $like, $like, $like, $like);
+            // marks are ignored (user, 2026-12-06): word by word, so "chicken!" finds "?Chicken? and Grits";
+            // and the words glued together against the cleaned title key, so "kfc" finds "K~F~C Cole Slaw"
+            $words = array_values(array_filter(preg_split('/[^\p{L}\p{N}]+/u', $q), 'strlen'));
+            $each = [];
+            foreach ($words as $w) {
+                $each[] = '(r.title LIKE ? OR r.description LIKE ? OR r.cuisine LIKE ? OR r.ingredients_text LIKE ? OR r.lifestyle_tags_text LIKE ?)';
+                array_push($params, ...array_fill(0, 5, '%' . $w . '%'));
+            }
+            $glued = str_replace(' ', '', fc_key_php($q));
+            $alt = ($glued !== '' && fc_has_col($pdo, 'title_key')) ? "REPLACE(r.title_key, ' ', '') LIKE ?" : null;
+            if ($each || $alt) {
+                $clauses[] = '(' . implode(' OR ', array_filter([$each ? '(' . implode(' AND ', $each) . ')' : null, $alt])) . ')';
+                if ($alt) $params[] = '%' . $glued . '%';
+            }
         }
         if ($include !== '') {
             foreach (array_filter(array_map('trim', explode(',', $include))) as $term) {
@@ -2001,10 +2012,7 @@ if ($route === '/api/recipes' && $method === 'GET') {
     $letterCounts = fc_remember($cacheBase, 86400, function () use ($pdo, $fastCols, $T, $baseWhere, $params, $visCount) {
         $lcStmt = $pdo->prepare($fastCols
             ? "SELECT IF(r.first_letter = '#', '0-9', r.first_letter) AS ltr, COUNT(*) AS cnt FROM {$T} r WHERE {$baseWhere} GROUP BY ltr"
-            : "SELECT CASE
-                WHEN UPPER(LEFT(TRIM(r.title), 1)) REGEXP '^[A-Z]$' THEN UPPER(LEFT(TRIM(r.title), 1))
-                ELSE '0-9'
-             END AS ltr, COUNT(*) AS cnt
+            : "SELECT IF(" . fc_letter_sql('r.title') . " = '#', '0-9', " . fc_letter_sql('r.title') . ") AS ltr, COUNT(*) AS cnt
              FROM recipes r WHERE {$baseWhere} GROUP BY ltr"
         );
         $lcStmt->execute($params);
@@ -2019,11 +2027,11 @@ if ($route === '/api/recipes' && $method === 'GET') {
         $clauses[] = 'r.first_letter = ?';
         $params[] = $startsWith === '0-9' ? '#' : $startsWith;
     } elseif ($startsWith === '0-9') {
-        $clauses[] = "UPPER(LEFT(TRIM(r.title), 1)) NOT REGEXP '^[A-Z]$'";   // few titles; the slow way is fine here
+        $clauses[] = fc_letter_sql('r.title') . " = '#'";   // few titles; the slow way is fine here (marks ignored, like the fast columns)
     } elseif (preg_match('/^[A-Z]$/', $startsWith) === 1) {
         // (LIKE 'B%' would walk idx_recipes_title through every B title even when only a few are visible; the
         //  letter index this needs is the title_key column the speed-up job adds)
-        $clauses[] = 'UPPER(LEFT(TRIM(r.title), 1)) = ?';
+        $clauses[] = fc_letter_sql('r.title') . ' = ?';
         $params[] = $startsWith;
     }
 
