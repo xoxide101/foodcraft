@@ -17,7 +17,7 @@
  */
 if (basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) { http_response_code(403); exit('Forbidden'); }
 
-const CRAFT_DB_VERSION = '2026-12-05b';
+const CRAFT_DB_VERSION = '2026-12-06';
 
 function craft_db_file(string $dir, string $app): string { return $dir . DIRECTORY_SEPARATOR . $app . '.databases.php'; }
 function craft_db_tmp(string $app, string $what): string { return sys_get_temp_dir() . "/craft-db-$app-$what.json"; }
@@ -112,11 +112,31 @@ function craft_db_pick(string $dir, string $app, array $base): array {
     return array_merge($base, $L['servers'][0] ?? []);
 }
 
-/** one request's use of a database (and when it failed, mark that one down so the next request moves on at once) */
-function craft_db_note(string $app, string $id, string $what, float $ms, ?string $error = null): void {
+/** the computer asking: its address and a short name for its browser and system ("Chrome · Windows") */
+function craft_db_client(): array {
+    $ua = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
+    $b = preg_match('/Edg\//', $ua) ? 'Edge' : (preg_match('/OPR\//', $ua) ? 'Opera' : (preg_match('/Firefox\//', $ua) ? 'Firefox' : (preg_match('/Chrome\//', $ua) ? 'Chrome' : (preg_match('/Safari\//', $ua) ? 'Safari' : (preg_match('/curl|php|python|wget/i', $ua) ? 'script' : 'browser')))));
+    $o = preg_match('/Windows/', $ua) ? 'Windows' : (preg_match('/Android/', $ua) ? 'Android' : (preg_match('/iPhone|iPad/', $ua) ? 'iPhone/iPad' : (preg_match('/Mac OS/', $ua) ? 'Mac' : (preg_match('/Linux/', $ua) ? 'Linux' : ''))));
+    return ['ip' => (string)($_SERVER['REMOTE_ADDR'] ?? ''), 'device' => $b . ($o ? " · $o" : '')];
+}
+
+/** a request has opened its database connection: remember which computer it is for (so "Right now" can say so) */
+function craft_db_begin(string $app, string $id, int $conn, string $what): void {
+    if ($conn <= 0) return;
+    $f = craft_db_tmp($app, 'live'); $L = craft_db_read($f); $now = microtime(true);
+    foreach ($L as $k => $e) if (($e['at'] ?? 0) < $now - 900) unset($L[$k]);   // forgotten ones (a crash) go after 15 min
+    $L[$id . ':' . $conn] = ['at' => round($now, 2), 'db' => $id, 'conn' => $conn, 'what' => substr($what, 0, 160)] + craft_db_client();
+    craft_db_write($f, $L);
+}
+
+/** one request's use of a database (and when it failed, mark that one down so the next request moves on at once)
+ *  $extra: who (user name), conn (its connection number, to take it off the live list) */
+function craft_db_note(string $app, string $id, string $what, float $ms, ?string $error = null, array $extra = []): void {
+    if (!empty($extra['conn'])) { $lf = craft_db_tmp($app, 'live'); $L = craft_db_read($lf); unset($L[$id . ':' . (int)$extra['conn']]); craft_db_write($lf, $L); }
     $f = craft_db_tmp($app, 'activity'); $a = craft_db_read($f);
-    $a[] = ['at' => round(microtime(true), 2), 'db' => $id, 'what' => substr($what, 0, 80), 'ms' => (int)round($ms), 'ok' => $error === null, 'error' => $error === null ? null : substr(preg_replace('/using password: \w+/i', '', $error), 0, 200)];
-    if (count($a) > 60) $a = array_slice($a, -60);
+    $a[] = ['at' => round(microtime(true), 2), 'db' => $id, 'what' => substr($what, 0, 160), 'ms' => (int)round($ms), 'ok' => $error === null, 'error' => $error === null ? null : substr(preg_replace('/using password: \w+/i', '', $error), 0, 200),
+        'who' => substr((string)($extra['who'] ?? ''), 0, 60)] + craft_db_client();
+    if (count($a) > 200) $a = array_slice($a, -200);
     craft_db_write($f, $a);
     if ($error !== null && preg_match('/2002|2006|2013|gone away|timed out|refused|Lost connection/i', $error)) {
         $sf = craft_db_tmp($app, 'state'); $st = craft_db_read($sf);
@@ -135,7 +155,8 @@ function craft_db_public(string $dir, string $app, array $base, bool $lan): arra
             'thisServer' => $e['host'] === ($st['me'] ?? ''), 'preferred' => $e['id'] === ($st['preferred'] ?? null), 'chosen' => $e['id'] === $L['use'], 'inUse' => $e['id'] === ($st['inUse'] ?? null)] + $p;
     }
     return ['app' => $app, 'version' => CRAFT_DB_VERSION, 'now' => time(), 'me' => $lan ? ($st['me'] ?? '') : null, 'ownFirst' => $L['ownFirst'], 'use' => $L['use'], 'checkedAt' => $st['checkedAt'] ?? 0,
-        'listFile' => is_file(craft_db_file($dir, $app)) ? basename(craft_db_file($dir, $app)) : null, 'servers' => $out, 'activity' => craft_db_read(craft_db_tmp($app, 'activity'))];
+        'listFile' => is_file(craft_db_file($dir, $app)) ? basename(craft_db_file($dir, $app)) : null, 'servers' => $out,
+        'activity' => array_map(fn ($a) => $lan ? $a : array_diff_key($a, ['ip' => 1, 'who' => 1]), craft_db_read(craft_db_tmp($app, 'activity')))];
 }
 
 /** change the list (owner only): add, update, remove, move up/down, on/off, ownFirst, use (pin one by hand) */
@@ -220,5 +241,33 @@ function craft_db_route(string $dir, string $app, array $base, string $route, st
         $out = []; foreach ($ids as $i) { try { $out[] = craft_db_diag($dir, $app, $base, $i); } catch (Throwable $x) { $out[] = ['id' => $i, 'error' => preg_replace('/using password: \w+/i', '', $x->getMessage())]; } }
         $send(['app' => $app, 'at' => time(), 'me' => craft_db_me(), 'databases' => $out]);
     }
+    if ($route === '/api/db/now' && $method === 'GET') {
+        if (!$isLan() || !$isOwner()) $send(['error' => 'Right now is for the owner (from the home network).'], 403);
+        $send(craft_db_now($dir, $app, $base, isset($_GET['id']) ? (string)$_GET['id'] : null));
+    }
     return false;
+}
+
+/** what the database is doing right now: every query it is running, each labelled with the computer and request
+ *  that caused it (when it came through this web server), plus this web server's requests still in progress */
+function craft_db_now(string $dir, string $app, array $base, ?string $id): array {
+    $L = craft_db_list($dir, $app, $base); $st = craft_db_check($dir, $app, $base);
+    $id = $id ?: ($st['inUse'] ?? $st['preferred'] ?? ($L['servers'][0]['id'] ?? ''));
+    $e = null; foreach ($L['servers'] as $x) if ($x['id'] === $id) $e = $x;
+    $live = craft_db_read(craft_db_tmp($app, 'live')); $now = microtime(true);
+    $out = ['app' => $app, 'at' => round($now, 2), 'me' => craft_db_me(), 'db' => $id, 'name' => $e['name'] ?? $id, 'queries' => [], 'requests' => []];
+    foreach ($live as $r) $out['requests'][] = $r + ['secs' => round($now - (float)$r['at'], 1)];
+    if (!$e) { $out['error'] = 'That database is not in the list.'; return $out; }
+    try {
+        $pdo = new PDO("mysql:host={$e['host']};port={$e['port']};charset=utf8mb4", $e['user'], $e['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 3]);
+        $rows = $pdo->query("SELECT ID, USER, HOST, DB, COMMAND, TIME_MS, STATE, LEFT(INFO, 400) AS INFO FROM information_schema.PROCESSLIST
+            WHERE COMMAND NOT IN ('Sleep', 'Daemon', 'Binlog Dump') AND ID <> CONNECTION_ID() ORDER BY TIME_MS DESC")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $r) {
+            $tag = $live[$id . ':' . (int)$r['ID']] ?? null;
+            $out['queries'][] = ['conn' => (int)$r['ID'], 'user' => $r['USER'], 'from' => preg_replace('/:\d+$/', '', (string)$r['HOST']), 'db' => $r['DB'],
+                'secs' => round(((float)$r['TIME_MS']) / 1000, 1), 'state' => $r['STATE'] ?: $r['COMMAND'], 'sql' => preg_replace('/\s+/', ' ', (string)$r['INFO']),
+                'computer' => $tag['ip'] ?? null, 'device' => $tag['device'] ?? null, 'request' => $tag['what'] ?? null];
+        }
+    } catch (Throwable $x) { $out['error'] = preg_replace('/using password: \w+/i', '', $x->getMessage()); }
+    return $out;
 }

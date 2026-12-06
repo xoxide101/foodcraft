@@ -868,8 +868,17 @@ if (strpos($route, '/api/db/') === 0) {
 }
 $cfg = $cfgBase['found'] ? array_merge($cfgBase, craft_db_pick(__DIR__, 'foodcraft', $cfgBase)) : $cfgBase;
 $fcDbStart = microtime(true);
+// Anything not caught on its way (a database error in a query, a bug): answer with what went wrong instead of a bare
+// server error, and log it red in the database light's Live activity (so it is seen, not guessed at).
+set_exception_handler(function (Throwable $e) {
+    $msg = substr(preg_replace('/using password: \w+/i', '', $e->getMessage()), 0, 300);
+    $GLOBALS['fcDbError'] = $msg;
+    if (!headers_sent()) { http_response_code(500); header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); }
+    echo json_encode(['error' => 'Server error: ' . $msg, 'where' => basename($e->getFile()) . ':' . $e->getLine()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+});
 register_shutdown_function(function () use ($cfg, $route, $method, $fcDbStart) {
-    if (!empty($cfg['id'])) craft_db_note('foodcraft', (string)$cfg['id'], $method . ' ' . $route, (microtime(true) - $fcDbStart) * 1000, $GLOBALS['fcDbError'] ?? null);
+    if (!empty($cfg['id'])) craft_db_note('foodcraft', (string)$cfg['id'], $method . ' ' . $route . (isset($GLOBALS['fcTrace']) ? ' ' . $GLOBALS['fcTrace'] : ''), (microtime(true) - $fcDbStart) * 1000, $GLOBALS['fcDbError'] ?? null,
+        ['conn' => $GLOBALS['fcConn'] ?? 0, 'who' => isset($GLOBALS['currentUser']['username']) ? (string)$GLOBALS['currentUser']['username'] . (($GLOBALS['currentUser']['role'] ?? '') === 'owner' ? ' (owner)' : '') : 'guest']);
 });
 
 if (!$cfg['found'] || $cfg['password'] === '' || strtoupper(trim($cfg['password'])) === 'PASTE_YOUR_PASSWORD_HERE') {
@@ -894,7 +903,9 @@ try {
     $activeHost = $conn['host'];
     $activePort = $conn['port'];
     $pdo->exec("USE `{$cfg['database']}`");
-    $verRow = $pdo->query('SELECT VERSION() AS v')->fetch();
+    $verRow = $pdo->query('SELECT VERSION() AS v, CONNECTION_ID() AS c')->fetch();
+    $GLOBALS['fcConn'] = (int)($verRow['c'] ?? 0);   // this request's connection number: "Right now" names the computer behind it
+    if (!empty($cfg['id'])) craft_db_begin('foodcraft', (string)$cfg['id'], $GLOBALS['fcConn'], $method . ' ' . $route . (empty($_GET['page']) ? '' : ' p' . (int)$_GET['page']));
     $serverVersion = (string)($verRow['v'] ?? 'MariaDB');
     $engineDisplay = (stripos($serverVersion, 'mariadb') !== false ? 'MariaDB ' : 'MySQL ') . $serverVersion;
     $dbLabel = "{$engineDisplay} · {$cfg['database']} ({$activeHost}:{$activePort})";
@@ -1589,7 +1600,8 @@ function fc_cache_dir(): string {
 // The newest recipe id is part of every key, so imports that bypass this API (the CLI importer) start fresh counts.
 function fc_cache_ver(): string {
     static $v = null;
-    if ($v === null) { global $pdo; try { $v = (string)$pdo->query('SELECT MAX(id) FROM recipes')->fetchColumn(); } catch (Throwable $e) { $v = '0'; } }
+    // (and which database answered: a web server that switches databases must not reuse the other one's counts)
+    if ($v === null) { global $pdo, $cfg; try { $v = (string)$pdo->query('SELECT MAX(id) FROM recipes')->fetchColumn(); } catch (Throwable $e) { $v = '0'; } $v .= '@' . ($cfg['host'] ?? '') . ':' . ($cfg['port'] ?? '') . '/' . ($cfg['database'] ?? ''); }
     return $v;
 }
 function fc_cache_get(string $key, int $ttl = 86400) {
@@ -1990,7 +2002,7 @@ if ($route === '/api/recipes' && $method === 'GET') {
         foreach ($lcStmt->fetchAll() as $lr) {
             $letterCounts[(string)$lr['ltr']] = (int)$lr['cnt'];
         }
-        fc_cache_put($cacheBase, $letterCounts);
+        if ($letterCounts || !$visCount) fc_cache_put($cacheBase, $letterCounts);   // never keep "none" when there are some
     }
 
     if ($fastCols && ($startsWith === '0-9' || preg_match('/^[A-Z]$/', $startsWith) === 1)) {
@@ -2007,7 +2019,7 @@ if ($route === '/api/recipes' && $method === 'GET') {
 
     $whereSql = implode(' AND ', $clauses);
     if ($startsWith === '' ) {
-        $total = array_sum($letterCounts);           // the same rows, already counted per letter
+        $total = array_sum($letterCounts) ?: $visCount;   // the same rows, already counted per letter
     } elseif (isset($letterCounts[$startsWith])) {
         $total = (int)$letterCounts[$startsWith];
     } else {
@@ -2052,6 +2064,8 @@ if ($route === '/api/recipes' && $method === 'GET') {
         foreach ($pageIds as $id) if (isset($byId[$id])) $rows[] = $byId[$id];   // in the page's order
     }
     $recipes = api_hydrate_recipes($pdo, $rows, $currentUser);
+    // a short trace for the database light's Activity tab: where the page came from and what it found
+    $GLOBALS['fcTrace'] = "[{$T}" . ($force ? " {$force}" : '') . " p{$page} ids " . count($pageIds) . ' rows ' . count($rows) . " total {$total} vis {$visCount}" . ($currentUser ? ' ' . $currentUser['role'] : ' guest') . ']';
 
     api_json([
         'recipes' => $recipes,

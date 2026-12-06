@@ -2,9 +2,9 @@
    Shows every database the app may use: green = alive, yellow = unconfigured for use on that server, red = down, grey = off;
    ★ = preferred, ▶ = in use; a blink when a request used it. Click: the window with the list, activity, debug and (owner)
    Add / edit / order / on-off / remove, and Diagnostics (speeds, server facts, every table).
-   Server side: craft-db.php (routes /api/db/status, /api/db/check, /api/db/servers, /api/db/diag).
+   Server side: craft-db.php (routes /api/db/status, /api/db/check, /api/db/servers, /api/db/diag, /api/db/now).
      CraftDbStatus.mount(statusBarElement, { app: 'FoodCraft', request: (path, method, body) => Promise<json>, isOwner: () => bool })
-     CraftDbStatus.status() / .check() / .open() / .pulse() / .diag(id)          (the same for people and agents) */
+     CraftDbStatus.status() / .check() / .open() / .pulse() / .diag(id) / .now() (what the database runs right now, by computer)          (the same for people and agents) */
 (function () {
   'use strict';
   const CSS = `.cdb-chip{display:inline-flex;align-items:center;gap:6px;cursor:pointer;background:none;border:0;color:inherit;font:inherit;padding:0 6px}
@@ -72,12 +72,37 @@
     }
     return h;
   }
+  // Live activity: what the database is running right now (labelled with the computer behind each query), the requests still
+  // in progress, and every recent request with its computer, person, database, result and time. Refreshes every 2 s while open.
+  let nowData = null, liveTimer = null, livePaused = false;
+  const secsCls = (x) => (x >= 30 ? 'cdb-err' : x >= 5 ? 'cdb-warn' : '');
+  const who = (x) => (x.device || x.ip ? esc(x.device || '') + (x.ip ? ' <span class="cdb-mono cdb-muted">' + esc(x.ip) + '</span>' : '') : '<span class="cdb-muted">—</span>');
+  async function now() { const d = await req('api/db/now'); nowData = d; return d; }
+  function liveTick() { if (!win || tab !== 'activity' || livePaused) return; Promise.all([status().catch(() => {}), owner() ? now().catch((e) => { nowData = { error: e.message || String(e) }; }) : null]).then(() => { if (win && tab === 'activity') drawWin(); }); }
+  function liveStart() { if (!liveTimer) { liveTimer = setInterval(liveTick, 2000); liveTick(); } }
+  function liveStop() { clearInterval(liveTimer); liveTimer = null; }
   function activityHtml() {
-    const s = last; if (!s) return '';
+    const s = last; if (!s) return '<p>Checking…</p>';
     const name = {}; s.servers.forEach((x) => { name[x.id] = x.name; });
+    let h = '<p><button id="cdb-pause">' + (livePaused ? '▶ Resume' : '⏸ Pause') + '</button> <span class="cdb-muted">' + (livePaused ? 'Paused.' : 'Live: refreshes every 2 seconds.') + ' Yellow = 5 s or more, red = 30 s or more.</span></p>';
+    if (owner()) {
+      const d = nowData;
+      h += '<h4>Right now on ' + esc(d && d.name ? d.name : 'the database in use') + '</h4>';
+      if (!d) h += '<p class="cdb-muted">Asking the database…</p>';
+      else if (d.error && !d.queries) h += '<p class="cdb-err">' + esc(d.error) + '</p>';
+      else {
+        if (d.error) h += '<p class="cdb-err">' + esc(d.error) + '</p>';
+        h += !d.queries.length ? '<p class="cdb-muted">The database is idle: nothing running.</p>'
+          : '<table><tr><th class="cdb-num">Running</th><th>For computer</th><th>Request</th><th>Doing</th><th>Query</th></tr>' + d.queries.map((q) => '<tr><td class="cdb-num ' + secsCls(q.secs) + '">' + q.secs + ' s</td><td>'
+            + (q.computer ? who({ device: q.device, ip: q.computer }) : '<span class="cdb-muted">not from this web server: ' + esc(q.user) + ' @ ' + esc(q.from) + '</span>') + '</td><td class="cdb-mono">' + esc(q.request || '') + '</td><td>' + esc(q.state) + '</td><td class="cdb-mono" title="' + esc(q.sql) + '">' + esc((q.sql || '').slice(0, 160)) + '</td></tr>').join('') + '</table>';
+        const r = (d.requests || []).filter((x) => x.secs >= 1);
+        if (r.length) h += '<h4>Waiting on this web server</h4><table><tr><th class="cdb-num">For</th><th>Computer</th><th>Request</th><th>Database</th></tr>' + r.map((x) => '<tr><td class="cdb-num ' + secsCls(x.secs) + '">' + x.secs + ' s</td><td>' + who(x) + '</td><td class="cdb-mono">' + esc(x.what) + '</td><td>' + esc(name[x.db] || x.db) + '</td></tr>').join('') + '</table>';
+      }
+    }
     const a = s.activity.slice().reverse();
-    if (!a.length) return '<p class="cdb-muted">No requests yet.</p>';
-    return '<table><tr><th>When</th><th>Database</th><th>What</th><th class="cdb-num">Time</th><th>Result</th></tr>' + a.map((x) => '<tr><td>' + new Date(x.at * 1000).toLocaleTimeString() + '</td><td>' + esc(name[x.db] || x.db) + '</td><td class="cdb-mono">' + esc(x.what) + '</td><td class="cdb-num">' + x.ms + ' ms</td><td class="' + (x.ok ? '' : 'cdb-err') + '">' + (x.ok ? 'ok' : esc(x.error)) + '</td></tr>').join('') + '</table>';
+    h += '<h4>Recent requests</h4>';
+    if (!a.length) return h + '<p class="cdb-muted">No requests yet.</p>';
+    return h + '<table><tr><th>When</th><th>Computer</th><th>Who</th><th>Database</th><th>What</th><th class="cdb-num">Time</th><th>Result</th></tr>' + a.map((x) => '<tr><td>' + new Date(x.at * 1000).toLocaleTimeString() + '</td><td>' + who(x) + '</td><td>' + esc(x.who || '') + '</td><td>' + esc(name[x.db] || x.db) + '</td><td class="cdb-mono">' + esc(x.what) + '</td><td class="cdb-num ' + secsCls(x.ms / 1000) + '">' + (x.ms >= 1000 ? (x.ms / 1000).toFixed(1) + ' s' : x.ms + ' ms') + '</td><td class="' + (x.ok ? '' : 'cdb-err') + '">' + (x.ok ? 'ok' : esc(x.error)) + '</td></tr>').join('') + '</table>';
   }
   function diagHtml() {
     if (!owner()) return '<p>Diagnostics are for the owner.</p>';
@@ -106,7 +131,7 @@
   function drawWin() {
     if (!win) return;
     const body = tab === 'list' ? listHtml() : tab === 'activity' ? activityHtml() : tab === 'diag' ? diagHtml() : debugHtml();
-    win.querySelector('.cdb-tabs').innerHTML = [['list', 'Databases'], ['activity', 'Activity'], ['diag', 'Diagnostics'], ['debug', 'Debug']].map(([k, l]) => '<button data-tab="' + k + '"' + (tab === k ? ' class="on"' : '') + '>' + l + '</button>').join('');
+    win.querySelector('.cdb-tabs').innerHTML = [['list', 'Databases'], ['activity', 'Live activity'], ['diag', 'Diagnostics'], ['debug', 'Debug']].map(([k, l]) => '<button data-tab="' + k + '"' + (tab === k ? ' class="on"' : '') + '>' + l + '</button>').join('');
     const keep = win.querySelector('#cdb-form') ? [...win.querySelectorAll('#cdb-form input')].map((i) => i.value) : null;
     win.querySelector('section').innerHTML = body;
     if (keep && tab === 'list') win.querySelectorAll('#cdb-form input').forEach((i, n) => { i.value = keep[n] || ''; });
@@ -121,7 +146,8 @@
     document.addEventListener('keydown', onKey);
     win.addEventListener('click', async (e) => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.tab) { tab = b.dataset.tab; drawWin(); return; }
+      if (b.dataset.tab) { tab = b.dataset.tab; if (tab === 'activity') liveStart(); else liveStop(); drawWin(); return; }
+      if (b.id === 'cdb-pause') { livePaused = !livePaused; if (!livePaused) liveTick(); drawWin(); return; }
       if (b.dataset.x === 'close') return close();
       if (b.dataset.x === 'check') { b.disabled = true; b.textContent = 'Checking…'; try { await check(); } catch (x) { alert(x.message || x); } b.disabled = false; b.textContent = 'Check now'; return; }
       if (b.id === 'cdb-diag-run') { b.disabled = true; b.textContent = 'Measuring…'; try { await diag(); } catch (x) { alert(x.message || x); } drawWin(); return; }
@@ -147,7 +173,7 @@
     drawWin(); status().catch(() => {});
   }
   function onKey(e) { if (e.key === 'Escape') close(); }
-  function close() { if (!win) return; win.parentNode.remove(); win = null; editing = null; document.removeEventListener('keydown', onKey); }
+  function close() { liveStop(); if (!win) return; win.parentNode.remove(); win = null; editing = null; document.removeEventListener('keydown', onKey); }
 
   function mount(where, o) {
     opt = Object.assign({ app: 'Craft', every: 15000 }, o);
@@ -158,5 +184,5 @@
     if (!timer) { status().catch(() => {}); timer = setInterval(() => { if (!document.hidden) status().catch(() => {}); }, opt.every); }
     return chip;
   }
-  window.CraftDbStatus = { mount, status, check, open, close, pulse, diag, change, get last() { return last; } };
+  window.CraftDbStatus = { mount, status, check, open, close, pulse, diag, change, now, live: (on) => { tab = 'activity'; open(); liveStart(); drawWin(); }, get last() { return last; } };
 })();

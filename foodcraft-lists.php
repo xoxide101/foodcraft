@@ -36,7 +36,11 @@ function fcl_tables(PDO $pdo): void {
         KEY rl_cuisine (cuisine, title_key),
         KEY rl_source (source_batch, title_key),
         KEY rl_owner (owner_id, visibility)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    // the same text rules as recipes (utf8mb4_unicode_ci): the owner's filter compares source names with source_list_shares,
+    // and two different rules there is an error ("Illegal mix of collations"). Each MariaDB has its own default, so name it.
+    if (PHP_SAPI === 'cli') foreach (['recipe_list', 'fc_ref'] as $t) if (fcl_collation($pdo, $t) !== 'utf8mb4_unicode_ci')
+        $pdo->exec("ALTER TABLE {$t} CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
     // guests see only the public few: an index that starts with visibility keeps those together (A-Z and newest)
     $have = $pdo->query("SHOW INDEX FROM recipe_list WHERE Key_name = 'rl_vis'")->fetchAll();
     if (!$have) $pdo->exec('ALTER TABLE recipe_list ADD KEY rl_vis (visibility, title_key, id), ADD KEY rl_vis_new (visibility, created_at, id)');
@@ -44,9 +48,9 @@ function fcl_tables(PDO $pdo): void {
         kind VARCHAR(16) NOT NULL, name VARCHAR(200) NOT NULL, parent VARCHAR(80) NOT NULL DEFAULT '',
         n INT NOT NULL DEFAULT 0, n_public INT NOT NULL DEFAULT 0, updated DATETIME NULL,
         PRIMARY KEY (kind, parent, name), KEY ref_count (kind, n)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     // (the same jobs table the Speed-up's ingredient index uses)
-    $pdo->exec("CREATE TABLE IF NOT EXISTS fc_jobs (name VARCHAR(40) NOT NULL PRIMARY KEY, cursor_id BIGINT UNSIGNED NOT NULL DEFAULT 0, done TINYINT NOT NULL DEFAULT 0, info TEXT NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS fc_jobs (name VARCHAR(40) NOT NULL PRIMARY KEY, cursor_id BIGINT UNSIGNED NOT NULL DEFAULT 0, done TINYINT NOT NULL DEFAULT 0, info TEXT NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 }
 
 /** the SELECT that turns recipes into recipe_list lines (the same rules as the Speed-up's title_key / first_letter) */
@@ -67,10 +71,15 @@ function fcl_set(PDO $pdo, string $name, int $cursor, ?string $note = null, bool
         ON DUPLICATE KEY UPDATE cursor_id = VALUES(cursor_id), info = VALUES(info)' . ($done ? ', done = 1' : ''))->execute([$name, $cursor, $done ? 1 : 0, $note]);
 }
 
-/** true once every recipe has its line (pages then read recipe_list) */
+function fcl_collation(PDO $pdo, string $t): string {
+    $r = $pdo->prepare('SELECT TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'); $r->execute([$t]);
+    return (string)$r->fetchColumn();
+}
+
+/** true once every recipe has its line and the table uses the same text rules as recipes (pages then read recipe_list) */
 function fcl_ready(PDO $pdo): bool {
     static $ready = null; if ($ready !== null) return $ready;
-    try { $c = fcl_cursor($pdo, 'list'); return $ready = !empty($c['done']); } catch (Throwable $e) { return $ready = false; }
+    try { $c = fcl_cursor($pdo, 'list'); return $ready = !empty($c['done']) && fcl_collation($pdo, 'recipe_list') === 'utf8mb4_unicode_ci'; } catch (Throwable $e) { return $ready = false; }
 }
 
 /**
