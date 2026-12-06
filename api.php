@@ -1600,6 +1600,16 @@ function fc_cache_get(string $key, int $ttl = 86400) {
 function fc_cache_put(string $key, $value): void {
     @file_put_contents(fc_cache_dir() . DIRECTORY_SEPARATOR . md5(fc_cache_ver() . '|' . $key) . '.json', json_encode($value), LOCK_EX);
 }
+// A slow answer computed ONCE: the first request makes it, the others that arrive meanwhile wait for it and reuse it
+// (without this, three page opens ran the same 2-million-row count three times side by side).
+function fc_remember(string $key, int $ttl, callable $make) {
+    $v = fc_cache_get($key, $ttl); if ($v !== null) return $v;
+    $h = @fopen(fc_cache_dir() . DIRECTORY_SEPARATOR . md5('lock|' . $key) . '.lock', 'c');
+    if ($h) flock($h, LOCK_EX);
+    try { $v = fc_cache_get($key, $ttl); if ($v === null) { $v = $make(); fc_cache_put($key, $v); } }
+    finally { if ($h) { flock($h, LOCK_UN); fclose($h); } }
+    return $v;
+}
 function fc_cache_clear(): void {
     foreach (glob(fc_cache_dir() . DIRECTORY_SEPARATOR . '*.json') ?: [] as $f) @unlink($f);
 }
@@ -2006,8 +2016,12 @@ if ($route === '/api/recipes' && $method === 'GET') {
     $orderBy = $orderMap[$sort] ?? 'r.title ASC, r.id DESC';
     $offset = ($page - 1) * $pageSize;
 
-    $sql = "SELECT r.*, u.username AS owner_username, u.display_name AS owner_display_name, c.name AS collection_name
-            FROM recipes r
+    // Many visible recipes (the owner: all 2.2M) + title order: walk the title index from the start and stop after one page
+    // (left alone, MariaDB starts from users, gathers every recipe in a temporary table and sorts it: 2 minutes on .8).
+    // Few visible (a guest: a handful public): the normal plan (visibility index, then sort the few) is the fast one.
+    $walkTitle = $fastCols && $total > 5000 && $startsWith === '' && in_array($sort, ['title_asc', 'title_desc'], true);
+    $sql = "SELECT " . ($walkTitle ? 'STRAIGHT_JOIN ' : '') . "r.*, u.username AS owner_username, u.display_name AS owner_display_name, c.name AS collection_name
+            FROM recipes r" . ($walkTitle ? ' FORCE INDEX (idx_recipes_title_key)' : '') . "
             JOIN users u ON u.id = r.owner_id
             LEFT JOIN collections c ON c.id = r.collection_id
             WHERE {$whereSql}
@@ -3849,7 +3863,7 @@ if ($route === '/api/local/prune-exact-duplicates' && $method === 'POST') {
 
 if ($route === '/api/local/stats' && $method === 'GET') {
     $t0 = microtime(true);
-    $agg = $pdo->query(
+    $agg = fc_remember('stats-agg', 1800, fn () => $pdo->query(
         "SELECT
             COUNT(*) AS total_rows,
             SUM(CASE WHEN visibility = 'public' THEN 1 ELSE 0 END) AS pub_cnt,
@@ -3859,13 +3873,15 @@ if ($route === '/api/local/stats' && $method === 'GET') {
             SUM(CASE WHEN content_hash = '' OR checksum = '' THEN 1 ELSE 0 END) AS missing_fp_cnt,
             SUM(CASE WHEN ingredients_text = '' THEN 1 ELSE 0 END) AS empty_ing_cnt
          FROM recipes"
-    )->fetch() ?: [];
+    )->fetch() ?: []);
 
     $visParams = [];
     $visWhere = api_visibility_where($currentUser, $visParams);
-    $accStmt = $pdo->prepare("SELECT COUNT(*) AS c FROM recipes r WHERE {$visWhere}");
-    $accStmt->execute($visParams);
-    $accessibleRows = (int)($accStmt->fetch()['c'] ?? 0);
+    $accessibleRows = (int)fc_remember('stats-acc|' . $visWhere . '|' . json_encode($visParams), 1800, function () use ($pdo, $visWhere, $visParams) {
+        $accStmt = $pdo->prepare("SELECT COUNT(*) AS c FROM recipes r WHERE {$visWhere}");
+        $accStmt->execute($visParams);
+        return (int)($accStmt->fetch()['c'] ?? 0);
+    });
 
     // Table footprints from INFORMATION_SCHEMA
     $tblStmt = $pdo->prepare(
@@ -3945,7 +3961,7 @@ if ($route === '/api/local/stats' && $method === 'GET') {
 
     // Source Batches breakdown
     $batches = [];
-    foreach ($pdo->query(
+    foreach (fc_remember('stats-batches', 1800, fn () => $pdo->query(
         "SELECT
             CASE WHEN source_batch = '' THEN '(Direct / Starter)' ELSE source_batch END AS batch_name,
             source_batch AS raw_batch,
@@ -3958,7 +3974,7 @@ if ($route === '/api/local/stats' && $method === 'GET') {
          GROUP BY source_batch
          ORDER BY total_rows DESC
          LIMIT 30"
-    )->fetchAll() as $br) {
+    )->fetchAll()) as $br) {
         $batches[] = [
             'label' => (string)$br['batch_name'],
             'sourceBatch' => (string)$br['raw_batch'],
@@ -3972,11 +3988,11 @@ if ($route === '/api/local/stats' && $method === 'GET') {
 
     // Top Categories & Cuisines
     $topCategories = [];
-    foreach ($pdo->query("SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorized') AS cat, COUNT(*) AS cnt FROM recipes GROUP BY cat ORDER BY cnt DESC LIMIT 15")->fetchAll() as $cr) {
+    foreach (fc_remember('stats-cats', 1800, fn () => $pdo->query("SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorized') AS cat, COUNT(*) AS cnt FROM recipes GROUP BY cat ORDER BY cnt DESC LIMIT 15")->fetchAll()) as $cr) {
         $topCategories[] = ['name' => (string)$cr['cat'], 'count' => (int)$cr['cnt']];
     }
     $topCuisines = [];
-    foreach ($pdo->query("SELECT COALESCE(NULLIF(TRIM(cuisine), ''), 'Global') AS cui, COUNT(*) AS cnt FROM recipes GROUP BY cui ORDER BY cnt DESC LIMIT 12")->fetchAll() as $cu) {
+    foreach (fc_remember('stats-cuisines', 1800, fn () => $pdo->query("SELECT COALESCE(NULLIF(TRIM(cuisine), ''), 'Global') AS cui, COUNT(*) AS cnt FROM recipes GROUP BY cui ORDER BY cnt DESC LIMIT 12")->fetchAll()) as $cu) {
         $topCuisines[] = ['name' => (string)$cu['cui'], 'count' => (int)$cu['cnt']];
     }
 
