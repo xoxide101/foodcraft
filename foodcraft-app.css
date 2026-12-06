@@ -202,6 +202,13 @@ body {
 .fci-steps { margin: 0; padding-left: 18px; }
 .fci-steps li { margin: 0; }
 .fci-steps-body { -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent); mask-image: linear-gradient(to bottom, #000 82%, transparent); }
+.fci-big-backdrop { display: flex; align-items: center; justify-content: center; }
+.fci-big-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.fci-big { width: 360px; cursor: default; }
+.fci-big:hover { transform: none; }
+.fci-big .fci-body { overflow-y: auto; scrollbar-width: thin; }
+.fci-big .fci-steps-body { -webkit-mask-image: none; mask-image: none; }
+.fci-big-bar { display: flex; gap: 8px; }
 .fci-simple .fci-steps li { border-bottom: .5px solid #bbb; line-height: 20px; font-size: 12.5px; }
 .fci-red { --fci-c: #d9534f; } .fci-orange { --fci-c: #e8873a; } .fci-yellow { --fci-c: #e0b62f; }
 .fci-green { --fci-c: #6aa84f; } .fci-blue { --fci-c: #4a86c5; } .fci-purple { --fci-c: #8e6cc0; }

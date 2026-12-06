@@ -457,6 +457,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
       sourceBatch: '',
     },
     selectedRecipe: null,
+    bigCard: null,   // the index card lifted out of the box, shown big
     previewRecipeId: null,
     categorizingBusy: false,
 
@@ -2002,14 +2003,32 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
   const VIS_TIP = { public: 'Public: anyone can see this recipe', shared: 'Shared: only the people it is shared with', private: 'Private: only you' };
   function timeTip(r) { return 'Ready in ' + ((r.prepMinutes || 0) + (r.cookMinutes || 0)) + ' minutes (prep ' + (r.prepMinutes || 0) + ' min, cook ' + (r.cookMinutes || 0) + ' min)'; }
   function moreTip(list, from) { return 'Also: ' + list.slice(from).map((i) => ((i.amount ? i.amount + ' ' : '') + (i.item || '')).trim()).join(' · ') + ' (click the card for all)'; }
-  function renderIndexCard(r) {
+  // The big card: the same card and template, scaled up to fill the screen (zoom keeps the layout exact)
+  const CARD_BASE_W = 360;
+  function bigCardZoom() { return Math.max(1, Math.min((window.innerWidth * 0.9) / CARD_BASE_W, (window.innerHeight * 0.78) / (CARD_BASE_W * 0.6))).toFixed(2); }
+  function renderBigCard() {
+    const r = state.bigCard; if (!r) return null;
+    const close = () => { state.bigCard = null; render(); };
+    return el('div', { className: 'fca-modal-backdrop fci-big-backdrop', onClick: (e) => { if (e.target === e.currentTarget) close(); } }, [
+      el('div', { className: 'fci-big-wrap' }, [
+        renderIndexCard(r, true),
+        el('div', { className: 'fci-big-bar' }, [
+          el('button', { type: 'button', className: 'fca-btn', text: '☰ Full recipe page', title: 'Every detail, editing, sharing and Make it fit', onClick: () => { state.bigCard = null; state.selectedRecipe = r; render(); } }),
+          el('button', { type: 'button', className: 'fca-btn', text: 'Close', title: 'Put the card back (Esc)', onClick: close }),
+        ]),
+      ]),
+    ]);
+  }
+  if (!window.__fciEsc) { window.__fciEsc = true; document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.bigCard) { state.bigCard = null; render(); } }); }
+  window.addEventListener('resize', () => { const b = document.querySelector('.fci-big'); if (b) b.style.zoom = bigCardZoom(); });
+  function renderIndexCard(r, big) {
     const totalMin = (r.prepMinutes || 0) + (r.cookMinutes || 0);
     const ings = Array.isArray(r.ingredients) ? r.ingredients : [];
     const hue = cardHue(r);
     const simple = state.cardStyle === 'simple';
     const vis = r.visibility || 'public';
     const visIcon = vis === 'public' ? '🌐' : vis === 'shared' ? '👥' : '🔒';
-    const shown = ings.slice(0, simple ? 8 : 9);
+    const shown = big ? ings : ings.slice(0, simple ? 8 : 9);   // the big card has room to scroll, so it lists them all
     const ingList = el('ul', { className: 'fci-ings' }, [
       ...shown.map((ing) => el('li', { title: ((ing.amount ? ing.amount + ' ' : '') + (ing.item || '')).trim() }, [
         ing.amount ? el('strong', { text: ing.amount + ' ' }) : null, ing.item || '',
@@ -2035,7 +2054,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
     const front = simple ? [
       el('span', { className: 'fci-tab' }),
       el('div', { className: 'fci-kicker', text: 'RECIPE' }),
-      el('div', { className: 'fci-head' }, el('h3', { className: 'fci-title', text: r.title })),
+      el('div', { className: 'fci-head' }, el('h3', { className: 'fci-title', title: r.title, text: r.title })),
       el('div', { className: 'fci-meta', title: timeTip(r) + ' · serves ' + (r.servings || 4), text: 'prep ' + (r.prepMinutes || 0) + 'm · cook ' + (r.cookMinutes || 0) + 'm · serves ' + (r.servings || 4) }),
       el('div', { className: 'fci-label', text: 'INGREDIENTS' }),
       el('div', { className: 'fci-body' }, ingList),
@@ -2046,7 +2065,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
       ]),
     ] : [
       el('div', { className: 'fci-head' }, [
-        el('h3', { className: 'fci-title', text: r.title }),
+        el('h3', { className: 'fci-title', title: r.title, text: r.title }),
         el('span', { className: 'fci-time', title: timeTip(r) + ' · serves ' + (r.servings || 4), text: totalMin + 'm · ' + (r.servings || 4) + ' srv' }),
       ]),
       el('div', { className: 'fci-body' }, ingList),
@@ -2060,20 +2079,21 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
       simple ? el('span', { className: 'fci-tab' }) : null,
       el('div', { className: 'fci-head fci-head-back' }, [
         el('span', { className: 'fci-back-label', text: 'Directions' }),
-        el('span', { className: 'fci-back-title', text: r.title }),
+        el('span', { className: 'fci-back-title', title: r.title, text: r.title }),
       ]),
       el('div', { className: 'fci-body fci-steps-body' }, steps.length
         ? el('ol', { className: 'fci-steps' }, steps.map((t) => el('li', { text: t })))
         : el('div', { className: 'fci-more', text: 'No directions written on this card.' })),
       el('div', { className: 'fci-foot' }, [
-        el('span', { text: steps.length + ' step' + (steps.length === 1 ? '' : 's') + ' · click the card for the whole recipe' }),
+        el('span', { text: steps.length + ' step' + (steps.length === 1 ? '' : 's') + (big ? '' : ' · click the card to see it big') }),
         el('span', { className: 'fci-acts' }, [flipBtn(false)]),
       ]),
     ];
     return el('article', {
-      className: 'fci fci-' + (simple ? 'simple' : 'classic') + ' fci-hand-' + state.cardHand + ' fci-' + hue[0] + (flippedCards.has(r.id) ? ' fci-flipped' : ''),
+      className: 'fci fci-' + (simple ? 'simple' : 'classic') + ' fci-hand-' + state.cardHand + ' fci-' + hue[0] + (flippedCards.has(r.id) ? ' fci-flipped' : '') + (big ? ' fci-big' : ''),
       title: hue[1] + ' · ' + [r.category, r.subcategory].filter(Boolean).join(' · '),
-      onClick: () => { state.selectedRecipe = r; render(); },
+      style: big ? 'zoom:' + bigCardZoom() : null,
+      onClick: big ? null : () => { state.bigCard = r; render(); },
     }, el('div', { className: 'fci-inner' }, [
       el('div', { className: 'fci-face fci-front' }, front),
       el('div', { className: 'fci-face fci-back' }, back),
@@ -6188,6 +6208,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
             onClick: (e) => { if (e.target === e.currentTarget) { state.selectedRecipe = null; render(); } },
           }, [el('div', { className: 'fca-modal fca-modal-wide' }, renderRecipeDetailBody(state.selectedRecipe, true))])
         : null,
+      renderBigCard(),
       renderAutoCategorizeModal(),
       renderImportProgressPopup(),
       renderAuthModal(),
