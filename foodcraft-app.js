@@ -1990,6 +1990,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
     const t = ((r.category || '') + ' ' + (r.subcategory || '')).toLowerCase();
     return CARD_HUES.find((h) => h[2].test(t)) || CARD_HUES[CARD_HUES.length - 1];
   }
+const flippedCards = new Set();   // cards turned over stay turned over while you page about
   let cardFontAsked = false;
   function loadCardFont() {   // the handwriting font is only fetched when a card needs it
     if (cardFontAsked) return; cardFontAsked = true;
@@ -2016,11 +2017,18 @@ export function mountFoodCraftApp(rootEl, options = {}) {
       onClick: (e) => { e.stopPropagation(); state.remixSourceId = String(r.id); state.activeTab = 'remix'; render(); },
     });
     const diet = window.FoodCraftDiet ? window.FoodCraftDiet.badge(r) : null;
-    return el('article', {
-      className: 'fci fci-' + (simple ? 'simple' : 'classic') + ' fci-hand-' + state.cardHand + ' fci-' + hue[0],
-      title: hue[1] + ' · ' + [r.category, r.subcategory].filter(Boolean).join(' · '),
-      onClick: () => { state.selectedRecipe = r; render(); },
-    }, simple ? [
+    const steps = Array.isArray(r.instructions) ? r.instructions : [];
+    const flipBtn = (toBack) => el('button', {
+      type: 'button', className: 'fci-flip', text: toBack ? '↻ Flip' : '↺ Front',
+      title: toBack ? 'Turn the card over: the directions are on the back' : 'Back to the front of the card',
+      onClick: (e) => {
+        e.stopPropagation();
+        const card = e.currentTarget.closest('.fci');
+        const on = card.classList.toggle('fci-flipped');
+        if (on) flippedCards.add(r.id); else flippedCards.delete(r.id);
+      },
+    });
+    const front = simple ? [
       el('span', { className: 'fci-tab' }),
       el('div', { className: 'fci-kicker', text: 'RECIPE' }),
       el('div', { className: 'fci-head' }, el('h3', { className: 'fci-title', text: r.title })),
@@ -2030,7 +2038,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
       el('div', { className: 'fci-diets' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
       el('div', { className: 'fci-foot' }, [
         el('span', { text: 'from the kitchen of: @' + (r.ownerUsername || 'owner') + ' ' + visIcon }),
-        el('span', { className: 'fci-acts' }, [diet, remix]),
+        el('span', { className: 'fci-acts' }, [diet, remix, flipBtn(true)]),
       ]),
     ] : [
       el('div', { className: 'fci-head' }, [
@@ -2041,9 +2049,31 @@ export function mountFoodCraftApp(rootEl, options = {}) {
       el('div', { className: 'fci-diets' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
       el('div', { className: 'fci-foot' }, [
         el('span', { text: [r.category, r.subcategory].filter(Boolean).join(' · ') + ' · ' + visIcon }),
-        el('span', { className: 'fci-acts' }, [diet, remix]),
+        el('span', { className: 'fci-acts' }, [diet, remix, flipBtn(true)]),
       ]),
-    ]);
+    ];
+    const back = [
+      simple ? el('span', { className: 'fci-tab' }) : null,
+      el('div', { className: 'fci-head fci-head-back' }, [
+        el('span', { className: 'fci-back-label', text: 'Directions' }),
+        el('span', { className: 'fci-back-title', text: r.title }),
+      ]),
+      el('div', { className: 'fci-body fci-steps-body' }, steps.length
+        ? el('ol', { className: 'fci-steps' }, steps.map((t) => el('li', { text: t })))
+        : el('div', { className: 'fci-more', text: 'No directions written on this card.' })),
+      el('div', { className: 'fci-foot' }, [
+        el('span', { text: steps.length + ' step' + (steps.length === 1 ? '' : 's') + ' · click the card for the whole recipe' }),
+        el('span', { className: 'fci-acts' }, [flipBtn(false)]),
+      ]),
+    ];
+    return el('article', {
+      className: 'fci fci-' + (simple ? 'simple' : 'classic') + ' fci-hand-' + state.cardHand + ' fci-' + hue[0] + (flippedCards.has(r.id) ? ' fci-flipped' : ''),
+      title: hue[1] + ' · ' + [r.category, r.subcategory].filter(Boolean).join(' · '),
+      onClick: () => { state.selectedRecipe = r; render(); },
+    }, el('div', { className: 'fci-inner' }, [
+      el('div', { className: 'fci-face fci-front' }, front),
+      el('div', { className: 'fci-face fci-back' }, back),
+    ]));
   }
 
   function renderRecipeCard(r) {
