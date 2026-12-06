@@ -34,7 +34,7 @@ function fcc_tables(PDO $pdo): void {
         recipe_id BIGINT UNSIGNED NOT NULL,
         cat_id INT UNSIGNED NOT NULL,
         role ENUM('P','S') NOT NULL DEFAULT 'S',
-        how ENUM('auto','hand') NOT NULL DEFAULT 'auto',
+        how ENUM('auto','hand','ai') NOT NULL DEFAULT 'auto',
         score SMALLINT UNSIGNED NOT NULL DEFAULT 0,
         PRIMARY KEY (recipe_id, cat_id),
         KEY rc_cat (cat_id, role, recipe_id)
@@ -46,6 +46,28 @@ function fcc_tables(PDO $pdo): void {
         PRIMARY KEY (tree, word),
         KEY cw_cat (cat_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    // every Food branch found in a recipe's ingredients, big or small: what diet exclusions check ("nothing under 1000 Pork")
+    $pdo->exec("CREATE TABLE IF NOT EXISTS fc_recipe_food (
+        recipe_id BIGINT UNSIGNED NOT NULL,
+        cat_id INT UNSIGNED NOT NULL,
+        PRIMARY KEY (recipe_id, cat_id),
+        KEY rf_cat (cat_id, recipe_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    // how many recipes each branch has (P, S, any food link; all and public): menus read this, never count millions
+    $pdo->exec("CREATE TABLE IF NOT EXISTS fc_cat_count (
+        cat_id INT UNSIGNED NOT NULL PRIMARY KEY,
+        n_p INT UNSIGNED NOT NULL DEFAULT 0, n_s INT UNSIGNED NOT NULL DEFAULT 0, n_food INT UNSIGNED NOT NULL DEFAULT 0,
+        n_p_public INT UNSIGNED NOT NULL DEFAULT 0, updated DATETIME NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    // recipes the word rules were not sure about (no Food P, or a weak one): for a look by the local AI (Ollama / llama.cpp) or by hand
+    $pdo->exec("CREATE TABLE IF NOT EXISTS fc_recipe_unsure (
+        recipe_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+        why ENUM('no_food','weak_food','no_dish') NOT NULL,
+        best_score SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+        KEY ru_why (why, recipe_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    if (stripos((string)$pdo->query("SHOW COLUMNS FROM fc_recipe_cat LIKE 'how'")->fetch(PDO::FETCH_ASSOC)['Type'] ?? '', "'ai'") === false)
+        $pdo->exec("ALTER TABLE fc_recipe_cat MODIFY how ENUM('auto','hand','ai') NOT NULL DEFAULT 'auto'");
     // the first version kept the words as a comma list on fc_cat: move them into fc_cat_word once
     if ($pdo->query("SHOW COLUMNS FROM fc_cat LIKE 'words'")->fetch()) {
         $ins = $pdo->prepare('INSERT IGNORE INTO fc_cat_word (tree, word, cat_id) VALUES (?, ?, ?)');
@@ -56,6 +78,8 @@ function fcc_tables(PDO $pdo): void {
 }
 
 /**
+ * NUMBERS NEVER MOVE: a branch's number is worked out from its place here, so new branches only go at the END of their
+ * group's list (and the same row goes into servers already planted). Never insert in the middle or reorder.
  * The starting trees. Food roots are the USDA SR food groups (code = number); a child is [name, words, weight, sorts?].
  * weight: how much it says about a recipe (meats 90 … salt 0). sorts 0 = only there for nutrition and to "use up"
  * words (chicken BROTH is a broth, so the recipe is not filed under Chicken).
@@ -86,7 +110,7 @@ function fcc_seed_data(): array {
             ['Extracts', 'vanilla, vanilla extract, almond extract, lemon extract, peppermint extract, vanilla bean', 0, 0],
         ]],
         ['0400', 'Fats and oils', 0, [
-            ['Oils', 'oil, olive oil, extra virgin olive oil, vegetable oil, canola oil, coconut oil, sesame oil, peanut oil, corn oil, cooking spray, nonstick cooking spray', 0, 0],
+            ['Oils', 'oil, salad oil, olive oil, extra virgin olive oil, vegetable oil, canola oil, coconut oil, sesame oil, peanut oil, corn oil, cooking spray, nonstick cooking spray', 0, 0],
             ['Shortening, lard and margarine', 'shortening, crisco, lard, margarine, oleo', 0, 0],
             ['Mayonnaise and dressings', 'mayonnaise, mayo, miracle whip, salad dressing, ranch dressing, italian dressing, vinaigrette', 5, 0],
         ]],
@@ -125,7 +149,7 @@ function fcc_seed_data(): array {
         ]],
         ['0800', 'Breakfast cereals', 20, [
             ['Oats', 'oats, rolled oats, old-fashioned oats, quick oats, quick-cooking oats, oatmeal, steel-cut oats, oat bran', 30],
-            ['Cold cereals', 'cereal, corn flakes, cornflakes, rice krispies, crisp rice cereal, cheerios, bran flakes, chex, granola, all-bran, special k, frosted flakes', 20],
+            ['Cold cereals', 'cereal, corn flakes, cornflakes, rice krispies, crisp rice cereal, cheerios, bran flakes, chex, granola, all-bran, special k, frosted flakes, bran, bran cereal, wheat bran, raisin bran, bran flakes, shredded wheat, grape-nuts', 20],
         ]],
         ['0900', 'Fruits and fruit juices', 40, [
             ['Apples', 'apple, apples, granny smith, applesauce, apple sauce, dried apples', 50],
@@ -161,6 +185,7 @@ function fcc_seed_data(): array {
             ['Avocado', 'avocado, avocados', 50],
             ['Olives', 'olives, olive, black olives, kalamata olives, green olives', 15],
             ['Fruit juices', 'orange juice, apple juice, pineapple juice, cranberry juice, grape juice, fruit juice, lemonade', 10, 0],
+            ['Persimmons and other fruit', 'persimmon, persimmons, persimmon pulp, pomegranate, guava, passion fruit, star fruit, lychee, quince, gooseberries, elderberries', 45],
         ]],
         ['1000', 'Pork products', 90, [
             ['Pork chops', 'pork chops, pork chop, boneless pork chops', 90],
@@ -289,7 +314,7 @@ function fcc_seed_data(): array {
             ['Bread', 'bread, bread slices, white bread, french bread, italian bread, sourdough bread, whole wheat bread, rye bread, bread cubes, stale bread, english muffins, bagels, hamburger buns, hot dog buns, buns, dinner rolls, rolls, pita bread, croissants', 20],
             ['Bread crumbs and croutons', 'bread crumbs, breadcrumbs, dry bread crumbs, panko, panko bread crumbs, italian bread crumbs, croutons, stuffing mix, cracker crumbs', 0, 0],
             ['Tortillas', 'tortilla, tortillas, flour tortillas, corn tortillas, taco shells, tortilla chips, tostada shells', 30],
-            ['Crackers', 'crackers, graham crackers, graham cracker crumbs, graham cracker crust, saltines, saltine crackers, ritz crackers, oyster crackers', 10],
+            ['Crackers', 'crackers, graham crackers, graham cracker crumbs, graham cracker crust, saltines, saltine crackers, ritz crackers, oyster crackers, pretzels, pretzel sticks, pretzel twists', 15],
             ['Pie crust and pastry', 'pie crust, pie shell, pastry, unbaked pie shell, deep dish pie shell, puff pastry, phyllo, phyllo dough, filo, pastry shell, refrigerated pie crust', 10],
             ['Doughs and mixes', 'bisquick, baking mix, biscuit mix, cake mix, yellow cake mix, white cake mix, chocolate cake mix, brownie mix, crescent rolls, refrigerated biscuits, pizza dough, pizza crust, frozen bread dough, muffin mix, cornbread mix, egg roll wrappers, wonton wrappers, dumpling wrappers', 15],
             ['Cookies and cakes (as an ingredient)', 'vanilla wafers, oreos, oreo cookies, chocolate wafers, ladyfingers, pound cake, angel food cake, gingersnaps, shortbread cookies', 10],
@@ -521,10 +546,11 @@ function fcc_lines(array $row): array {
  * above 40 are S. Branches marked "sorts: no" use up their words but never become a category.
  */
 function fcc_classify(PDO $pdo, string $title, array $lines): array {
+    static $mm = [];
     $nodes = fcc_nodes($pdo);
-    $out = ['P' => [], 'S' => [], 'hits' => []];
+    $out = ['P' => [], 'S' => [], 'hits' => [], 'foods' => []];
     foreach (['food', 'dish'] as $tree) {
-        $m = fcc_matcher($nodes, $tree); $score = [];
+        $m = $mm[$tree] ??= fcc_matcher($nodes, $tree); $score = [];   // built once per run, not per recipe
         $note = function (int $id, string $w, string $where, float $s) use (&$score, &$out, $nodes) {
             $n = $nodes[$id];
             $out['hits'][] = ['id' => $id, 'tree' => $n['tree'], 'word' => $w, 'where' => $where, 'counts' => (bool)$n['sorts'], 'name' => $n['name']];
@@ -547,6 +573,7 @@ function fcc_classify(PDO $pdo, string $title, array $lines): array {
             foreach ($seen as $iid => $_) if ($iid !== $tid && isset($score[$iid]) && $root($iid) === $root($tid) && ($best === null || $score[$iid] > $score[$best])) $best = $iid;
             if ($best !== null) { $score[$best] += $score[$tid]; unset($score[$tid]); }
         }
+        if ($tree === 'food') $out['foods'] = array_keys($seen);   // every food in it, small ones too (exclusions need butter, gelatin…)
         arsort($score);
         $first = true;
         foreach ($score as $id => $s) {
@@ -556,6 +583,61 @@ function fcc_classify(PDO $pdo, string $title, array $lines): array {
         }
     }
     return $out;
+}
+
+// ---------------------------------------------------------------------------------------------- sorting the recipes
+/**
+ * Sort recipes id > $from AND id <= $to into the trees: their auto P/S lines and their food lines are replaced; lines
+ * set by hand stay, and a tree with a hand P gets no auto P. Returns the number of recipes looked at.
+ */
+function fcc_sort_range(PDO $pdo, int $from, int $to): int {
+    $rows = $pdo->query("SELECT id, title, ingredients_json, ingredients_text FROM recipes WHERE id > {$from} AND id <= {$to}")->fetchAll(PDO::FETCH_ASSOC);
+    $hand = [];
+    foreach ($pdo->query("SELECT rc.recipe_id, rc.cat_id, rc.role, c.tree FROM fc_recipe_cat rc JOIN fc_cat c ON c.id = rc.cat_id WHERE rc.recipe_id > {$from} AND rc.recipe_id <= {$to} AND rc.how IN ('hand', 'ai')") as $h)
+        $hand[(int)$h['recipe_id']][(int)$h['cat_id']] = $h['role'] . $h['tree'];
+    $cat = []; $food = []; $unsure = [];
+    foreach ($rows as $r) {
+        $rid = (int)$r['id']; $c = fcc_classify($pdo, (string)$r['title'], fcc_lines($r)); $mine = $hand[$rid] ?? [];
+        foreach ($c['P'] as $tree => $p) if (!in_array('P' . $tree, $mine, true) && !isset($mine[$p['id']])) $cat[] = "({$rid},{$p['id']},'P','auto'," . min(65535, $p['score']) . ')';
+        foreach ($c['S'] as $p) if (!isset($mine[$p['id']])) $cat[] = "({$rid},{$p['id']},'S','auto'," . min(65535, $p['score']) . ')';
+        foreach ($c['foods'] as $fid) $food[] = "({$rid},{$fid})";
+        // unsure only when neither tree says much: flour-sugar-egg cookies have no main food, and their Dish P files them fine
+        $fp = $c['P']['food']['score'] ?? 0; $dp = !empty($c['P']['dish']);
+        if (!$fp && !$dp) $unsure[] = "({$rid},'no_food',0)"; elseif (!$dp && $fp < 60) $unsure[] = "({$rid},'weak_food',{$fp})";
+    }
+    for ($try = 1; ; $try++) {
+    $pdo->beginTransaction();
+    try {
+        $pdo->exec("DELETE FROM fc_recipe_cat WHERE recipe_id > {$from} AND recipe_id <= {$to} AND how = 'auto'");   // 'hand' and 'ai' lines stay
+        $pdo->exec("DELETE FROM fc_recipe_food WHERE recipe_id > {$from} AND recipe_id <= {$to}");
+        $pdo->exec("DELETE FROM fc_recipe_unsure WHERE recipe_id > {$from} AND recipe_id <= {$to}");
+        foreach (array_chunk($unsure, 2000) as $part) $pdo->exec('INSERT IGNORE INTO fc_recipe_unsure (recipe_id, why, best_score) VALUES ' . implode(',', $part));
+        foreach (array_chunk($cat, 2000) as $part) $pdo->exec('INSERT IGNORE INTO fc_recipe_cat (recipe_id, cat_id, role, how, score) VALUES ' . implode(',', $part));
+        foreach (array_chunk($food, 2000) as $part) $pdo->exec('INSERT IGNORE INTO fc_recipe_food (recipe_id, cat_id) VALUES ' . implode(',', $part));
+        $pdo->commit();
+        break;
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        // two sorters side by side can trip over each other's range locks: wait a moment and do this chunk again
+        if ($try < 6 && in_array((int)($e->errorInfo[1] ?? 0), [1213, 1205], true)) { usleep(200000 * $try); continue; }
+        throw $e;
+    }
+    }
+    return count($rows);
+}
+
+/** the counts per branch (seconds: read from the link tables' cat_id indexes) */
+function fcc_counts(PDO $pdo): void {
+    $pdo->beginTransaction();
+    try {
+        $pdo->exec('DELETE FROM fc_cat_count');
+        $pdo->exec("INSERT INTO fc_cat_count (cat_id, n_p, n_s, updated) SELECT cat_id, SUM(role = 'P'), SUM(role = 'S'), NOW() FROM fc_recipe_cat GROUP BY cat_id");
+        $pdo->exec('INSERT INTO fc_cat_count (cat_id, n_food, updated) SELECT cat_id, COUNT(*), NOW() FROM fc_recipe_food GROUP BY cat_id
+            ON DUPLICATE KEY UPDATE n_food = VALUES(n_food)');
+        if (fcl_ready($pdo)) $pdo->exec("UPDATE fc_cat_count k JOIN (SELECT rc.cat_id, COUNT(*) n FROM fc_recipe_cat rc JOIN recipe_list l ON l.id = rc.recipe_id
+            WHERE rc.role = 'P' AND l.visibility = 'public' GROUP BY rc.cat_id) x ON x.cat_id = k.cat_id SET k.n_p_public = x.n");
+        $pdo->commit();
+    } catch (Throwable $e) { $pdo->rollBack(); throw $e; }
 }
 
 // ---------------------------------------------------------------------------------------------- the API

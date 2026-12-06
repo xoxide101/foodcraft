@@ -71,6 +71,63 @@ function fcl_set(PDO $pdo, string $name, int $cursor, ?string $note = null, bool
         ON DUPLICATE KEY UPDATE cursor_id = VALUES(cursor_id), info = VALUES(info)' . ($done ? ', done = 1' : ''))->execute([$name, $cursor, $done ? 1 : 0, $note]);
 }
 
+// ---------------------------------------------------------------------------------------------- the work ledger
+/*
+ * Big jobs are cut into chunks of ids, one ledger line each: todo → out (a worker checked it out) → in (checked back
+ * in, with how many rows and how long) or failed (with the error). Any number of workers take the next todo line;
+ * one UPDATE claims it, so two never get the same chunk. A line left "out" too long (its worker died) goes back to
+ * todo. The ledger is also the record of who did what, when.
+ */
+function fcw_table(PDO $pdo): void {
+    static $done = false; if ($done) return; $done = true;
+    $pdo->exec("CREATE TABLE IF NOT EXISTS fc_work (
+        id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        job VARCHAR(40) NOT NULL,
+        id_from BIGINT UNSIGNED NOT NULL, id_to BIGINT UNSIGNED NOT NULL,
+        state ENUM('todo','out','in','failed') NOT NULL DEFAULT 'todo',
+        worker VARCHAR(60) NULL, token CHAR(16) NULL, tries TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        taken_at DATETIME NULL, done_at DATETIME NULL, rows_done INT UNSIGNED NULL, ms INT UNSIGNED NULL, error VARCHAR(255) NULL,
+        UNIQUE KEY w_chunk (job, id_from),
+        KEY w_state (job, state, id_from),
+        KEY w_token (token)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+}
+/** add todo lines for ids $from..$to in chunks (lines already in the ledger are kept); returns how many were added */
+function fcw_plan(PDO $pdo, string $job, int $from, int $to, int $chunk): int {
+    fcw_table($pdo); $add = 0;
+    $ins = $pdo->prepare('INSERT IGNORE INTO fc_work (job, id_from, id_to) VALUES (?, ?, ?)');
+    for ($a = $from; $a < $to; $a += $chunk) { $ins->execute([$job, $a, min($to, $a + $chunk)]); $add += $ins->rowCount(); }
+    return $add;
+}
+/** check the next chunk out: ['id', 'id_from', 'id_to'] or null when there is nothing left to take */
+function fcw_take(PDO $pdo, string $job, string $worker, int $staleMin = 15): ?array {
+    fcw_table($pdo);
+    $pdo->prepare("UPDATE fc_work SET state = 'todo', token = NULL WHERE job = ? AND state = 'out' AND taken_at < NOW() - INTERVAL {$staleMin} MINUTE")->execute([$job]);
+    $token = bin2hex(random_bytes(8));
+    $up = $pdo->prepare("UPDATE fc_work SET state = 'out', worker = ?, token = ?, taken_at = NOW(), tries = tries + 1 WHERE job = ? AND state = 'todo' ORDER BY id_from LIMIT 1");
+    $up->execute([$worker, $token, $job]);
+    if (!$up->rowCount()) return null;
+    $st = $pdo->prepare('SELECT id, id_from, id_to FROM fc_work WHERE token = ?'); $st->execute([$token]);
+    return $st->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+/** check a chunk back in (done, or failed with the error: a failed line can be put back with fcw_retry) */
+function fcw_back(PDO $pdo, int $lineId, ?int $rows, int $ms, ?string $error = null): void {
+    $pdo->prepare("UPDATE fc_work SET state = ?, done_at = NOW(), rows_done = ?, ms = ?, error = ?, token = NULL WHERE id = ?")
+        ->execute([$error === null ? 'in' : 'failed', $rows, $ms, $error === null ? null : mb_substr($error, 0, 255), $lineId]);
+}
+function fcw_retry(PDO $pdo, string $job): int { return $pdo->exec("UPDATE fc_work SET state = 'todo', error = NULL WHERE job = " . $pdo->quote($job) . " AND state = 'failed'"); }
+function fcw_clear(PDO $pdo, string $job): void { fcw_table($pdo); $pdo->prepare('DELETE FROM fc_work WHERE job = ?')->execute([$job]); }
+/** where the job stands: counts per state, rows done, the busy workers */
+function fcw_state(PDO $pdo, string $job): array {
+    fcw_table($pdo);
+    $st = $pdo->prepare("SELECT state, COUNT(*) n, COALESCE(SUM(rows_done), 0) r, COALESCE(SUM(ms), 0) ms FROM fc_work WHERE job = ? GROUP BY state"); $st->execute([$job]);
+    $out = ['todo' => 0, 'out' => 0, 'in' => 0, 'failed' => 0, 'rows' => 0, 'ms' => 0];
+    foreach ($st as $r) { $out[$r['state']] = (int)$r['n']; $out['rows'] += (int)$r['r']; $out['ms'] += (int)$r['ms']; }
+    $w = $pdo->prepare("SELECT worker, id_from, id_to, taken_at FROM fc_work WHERE job = ? AND state = 'out' ORDER BY id_from"); $w->execute([$job]);
+    $out['busy'] = $w->fetchAll(PDO::FETCH_ASSOC);
+    return $out;
+}
+
 function fcl_collation(PDO $pdo, string $t): string {
     $r = $pdo->prepare('SELECT TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'); $r->execute([$t]);
     return (string)$r->fetchColumn();
