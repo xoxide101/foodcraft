@@ -44,7 +44,7 @@ if (isset($o['plan'])) {
     $n = fcw_plan($pdo, JOB, (int)($o['from'] ?? 0), min($max, (int)($o['to'] ?? $max)), max(200, min(10000, (int)($o['chunk'] ?? 2000))));
     say("planned {$n} new chunks"); $show();
 }
-if (isset($o['retry'])) { say('put back: ' . fcw_retry($pdo, JOB)); $show(); }
+if (isset($o['retry'])) { say('put back: ' . fcw_retry($pdo, JOB)); $pdo->exec("UPDATE fc_jobs SET done = 0 WHERE name = '" . JOB . "-counted'"); $show(); }
 if (isset($o['state'])) $show();
 if (isset($o['work'])) {
     $me = ($o['name'] ?? 'w') . '@' . gethostname() . ':' . getmypid(); $n = 0;
