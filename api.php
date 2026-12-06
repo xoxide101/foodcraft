@@ -859,6 +859,7 @@ $route = '/' . ltrim($route, '/');
 // that is alive and set up for FoodCraft. /api/db/* answer even when no database does (the status bar light, Diagnostics).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'craft-db.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'foodcraft-lists.php';   // the short tables (recipe_list, fc_ref)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'foodcraft-cats.php';    // the Food and Dish category trees (fc_cat, fc_recipe_cat)
 $cfgBase = api_load_config();
 if (strpos($route, '/api/db/') === 0) {
     craft_db_route(__DIR__, 'foodcraft', $cfgBase, $route, $method, api_get_json_body(),
@@ -2076,6 +2077,8 @@ if ($route === '/api/recipes' && $method === 'GET') {
         'letterCounts' => $letterCounts,
     ]);
 }
+
+if (strpos($route, '/api/cats/') === 0) fcc_route($pdo, $route, $method, $body, $currentUser);   // the category trees (foodcraft-cats.php)
 
 if ($route === '/api/categories/summary' && $method === 'GET') {
     $params = [];
