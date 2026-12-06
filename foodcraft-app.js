@@ -941,6 +941,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
 
   async function refreshAll() {
     await loadAuthAndConfig();
+    render();   // who you are and your settings first (quick): the ribbon, Manage and your name show before the recipes arrive
     await Promise.all([loadRecipes(false), loadCollections()]);
     if (state.user && !bgPollTimer) {
       pollServerBgJob();

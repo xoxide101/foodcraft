@@ -33,6 +33,20 @@
   const S = () => (A() ? A().state : {});
   const isOwner = () => !!(S().user && S().user.role === 'owner');
   const go = (id, sub) => { if (A()) A().goTab(id, sub); };
+  // Manage is always on the ribbon; each button first makes sure FoodCraft knows you are the owner. The quick login check
+  // (/api/auth/status, the Craft login is sent along) answers in milliseconds, even while the recipes are still loading.
+  const toast = (m) => { if (A() && A().showToast) A().showToast(m); };
+  const owner = (run) => async () => {
+    if (isOwner()) return run();
+    const craftUser = window.CraftAccount && CraftAccount.user && CraftAccount.user();
+    if (!craftUser) { toast('Manage is for the owner: log in first.'); if (window.CraftAccount && CraftAccount.loginDialog) CraftAccount.loginDialog(); return; }
+    try {
+      const r = await A().api('/api/auth/status');
+      if (r && r.user) { S().user = r.user; drawStatus(); }
+      if (isOwner()) return run();
+      toast('Manage is for the owner. You are signed in as ' + ((r && r.user && (r.user.displayName || r.user.username)) || craftUser.name || 'someone else') + '.');
+    } catch (e) { toast('Could not check who you are: ' + e.message); }
+  };
   const view = (m) => { if (A()) { if (S().activeTab !== 'explorer') A().goTab('explorer'); A().setView(m); } };
   const findBox = () => { go('explorer'); setTimeout(() => { const i = document.getElementById('fca-search-input'); if (i) { i.focus(); i.select(); } }, 30); };
   const Bt = (label, icon, run, o = {}) => ({ label, icon, run, ...o });
@@ -111,13 +125,13 @@
                   Bt('My diet', I.person, () => window.FoodCraftDiet && FoodCraftDiet.open(S().selectedRecipe || (S().recipes || [])[0]), { big: true, title: 'Choose how you eat: every recipe card then shows if it fits' })]],
         ['Change', [Bt('Change a recipe', I.sparkle, () => go('remix'), { big: true, title: 'Adapt a recipe with the AI, or mix two recipes' })]],
       ] },
-      { id: 'manage', label: 'Manage', hue: '#6d28d9', show: isOwner, groups: [
-        ['Sort', [Bt('Categories & tags', I.tag, () => go('taxonomy'), { big: true })]],
-        ['Speed', [Bt('Speed up', I.bolt, () => window.FoodCraftPantry && FoodCraftPantry.openSpeed(), { big: true, title: 'Sort columns, indexes and the ingredient index: faster pages and What can I make?' })]],
-        ['Database', [{ col: [Bt('Import recipes', I.import, () => go('storage', 'import')), Bt('Statistics', I.chart, () => go('storage', 'stats')), Bt('Turbo & indexes', I.bolt, () => go('storage', 'turbo'))] },
-                      { col: [Bt('Record test', I.check, () => go('storage', 'testing')), Bt('Tidy & sort', I.clear, () => go('storage', 'cleanup')), Bt('Config & scripts', I.code, () => go('storage', 'deploy'))] }]],
-        ['Setup', [Bt('Setup & AI', I.gear, () => go('setup'), { big: true, title: 'Owner, people and the local AI (browser first, then your own llama.cpp or Ollama)' }),
-                   Bt('Health & logs', I.pulse, () => go('debug'), { big: true })]],
+      { id: 'manage', label: 'Manage', hue: '#6d28d9', groups: [
+        ['Sort', [Bt('Categories & tags', I.tag, owner(() => go('taxonomy')), { big: true })]],
+        ['Speed', [Bt('Speed up', I.bolt, owner(() => window.FoodCraftPantry && FoodCraftPantry.openSpeed()), { big: true, title: 'Sort columns, indexes and the ingredient index: faster pages and What can I make?' })]],
+        ['Database', [{ col: [Bt('Import recipes', I.import, owner(() => go('storage', 'import'))), Bt('Statistics', I.chart, owner(() => go('storage', 'stats'))), Bt('Turbo & indexes', I.bolt, owner(() => go('storage', 'turbo')))] },
+                      { col: [Bt('Record test', I.check, owner(() => go('storage', 'testing'))), Bt('Tidy & sort', I.clear, owner(() => go('storage', 'cleanup'))), Bt('Config & scripts', I.code, owner(() => go('storage', 'deploy')))] }]],
+        ['Setup', [Bt('Setup & AI', I.gear, owner(() => go('setup')), { big: true, title: 'Owner, people and the local AI (browser first, then your own llama.cpp or Ollama)' }),
+                   Bt('Health & logs', I.pulse, owner(() => go('debug')), { big: true })]],
         ['People', [Bt('Older accounts', I.key, () => A() && A().openAuthModal('login'), { big: true, title: 'FoodCraft’s own sign-in from before the Craft account' })]],
       ] },
     ] });

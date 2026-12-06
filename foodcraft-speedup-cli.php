@@ -1,0 +1,118 @@
+<?php
+/**
+ * FoodCraft Speed up from the command line (the same jobs as Manage › Speed up, for when the page can't open).
+ *
+ *   php foodcraft-speedup-cli.php                     steps 1 + 2: sort columns and the sort / A–Z indexes
+ *   php foodcraft-speedup-cli.php --words             step 3 too: the ingredient CRC index (resumable; Ctrl+C and run again)
+ *   php foodcraft-speedup-cli.php --config=PATH       another foodcraft.config.php (default: the one next to this file)
+ *
+ * Command line only: it refuses to run as a web page. The password stays in foodcraft.config.php (never printed).
+ * The SQL and word rules are the same as api.php (/api/speed/step): keep the two in step.
+ */
+if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
+
+$opts = getopt('', ['config:', 'words', 'chunk:']);
+$cfgPath = $opts['config'] ?? (__DIR__ . DIRECTORY_SEPARATOR . 'foodcraft.config.php');
+$cfg = @include $cfgPath;
+if (!is_array($cfg)) { fwrite(STDERR, "Cannot read the settings at $cfgPath\n"); exit(1); }
+$say = function (string $m) { echo '[' . date('H:i:s') . "] $m\n"; @flush(); };
+
+$host = trim((string)($cfg['host'] ?? '192.168.43.8')); $port = (int)($cfg['port'] ?? 3307);
+try {
+    $pdo = new PDO(sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $host, $port, (string)($cfg['database'] ?? 'foodcraft')),
+        (string)($cfg['user'] ?? 'foodcraft'), is_string($cfg['password'] ?? null) ? $cfg['password'] : '',
+        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_TIMEOUT => 10]);
+} catch (Throwable $e) { fwrite(STDERR, 'Cannot connect: ' . preg_replace('/using password.*/i', '', $e->getMessage()) . "\n"); exit(1); }
+$pdo->exec('SET SESSION net_read_timeout = 3600, net_write_timeout = 3600, wait_timeout = 28800');
+$say('Connected to ' . $pdo->query('SELECT VERSION()')->fetchColumn() . " at $host:$port");
+
+$cols = []; foreach ($pdo->query('SHOW COLUMNS FROM recipes')->fetchAll() as $c) $cols[strtolower($c['Field'])] = true;
+$hasIdx = function (string $n) use ($pdo) { $st = $pdo->prepare('SHOW INDEX FROM recipes WHERE Key_name = ?'); $st->execute([$n]); return (bool)$st->fetch(); };
+
+// 1. sort columns (VIRTUAL: added instantly)
+$add = [];
+if (empty($cols['title_key'])) $add[] = 'ADD COLUMN title_key VARCHAR(64) AS (LOWER(LEFT(TRIM(title), 64))) VIRTUAL';
+if (empty($cols['first_letter'])) $add[] = "ADD COLUMN first_letter CHAR(1) AS (IF(UPPER(LEFT(TRIM(title), 1)) BETWEEN 'A' AND 'Z', UPPER(LEFT(TRIM(title), 1)), '#')) VIRTUAL";
+if ($add) { $t = microtime(true); $pdo->exec('ALTER TABLE recipes ' . implode(', ', $add)); $say(sprintf('1. Sort columns added (%.1f s).', microtime(true) - $t)); }
+else $say('1. Sort columns were already there.');
+
+// 2. sort and A–Z indexes (online: the site keeps working while they build)
+foreach (['idx_recipes_title_key' => '(title_key, id)', 'idx_recipes_vis_letter' => '(visibility, first_letter, title_key)'] as $name => $def) {
+    if ($hasIdx($name)) { $say("2. $name was already there."); continue; }
+    $say("2. Building $name (reads every recipe; a few minutes)...");
+    $t = microtime(true);
+    try { $pdo->exec("ALTER TABLE recipes ADD INDEX $name $def, ALGORITHM=INPLACE, LOCK=NONE"); }
+    catch (Throwable $e) { $say('   (online build refused: ' . $e->getMessage() . '; building the plain way)'); $pdo->exec("ALTER TABLE recipes ADD INDEX $name $def"); }
+    $say(sprintf('   %s built (%.0f s).', $name, microtime(true) - $t));
+}
+
+// the page's cached totals / A–Z counts live next to the app; a fresh start is cheap
+foreach (glob(__DIR__ . '/data/cache/*.json') ?: [] as $f) @unlink($f);
+
+if (!isset($opts['words'])) { $say('Done. (Step 3, the ingredient index: run again with --words.)'); exit(0); }
+
+// 3. ingredient CRC index, in resumable chunks (same rules as api.php)
+const FC_STOP = ['cup','cups','tbsp','tsp','tablespoon','tablespoons','teaspoon','teaspoons','ounce','ounces','pound','pounds','lbs','gram','grams','ml','liter','liters','litre','pint','pints','quart','quarts','gallon','can','cans','jar','jars','package','packages','pkg','pkgs','box','bag','bunch','bunches','clove','cloves','slice','slices','piece','pieces','pinch','dash','sprig','sprigs','stalk','stalks','stick','sticks','large','small','medium','big','whole','fresh','freshly','frozen','dried','dry','chopped','minced','diced','sliced','grated','shredded','crushed','ground','finely','coarsely','thinly','lightly','peeled','seeded','cored','halved','quartered','cubed','beaten','melted','softened','room','temperature','taste','optional','divided','plus','more','about','cooked','uncooked','raw','boneless','skinless','lean','extra','virgin','low','sodium','reduced','fat','free','nonfat','light','unsalted','salted','sweetened','unsweetened','packed','firmly','drained','rinsed','canned','prepared','homemade','ripe','and','with','for','into','the','inch','inches','each','other','such','your','favorite','cut','size','bite','pieces','thick','thin','well','very','some','few','approximately','total','container','containers','envelope','carton','bottle','loaf','head','heads','strip','strips','fillet','fillets','leaves','leaf','sheet','sheets','handful','drop','drops','scoop','packet','packets','tub'];
+function fc_norm_word(string $w): string {
+    $n = strlen($w);
+    if ($n > 4 && substr($w, -3) === 'ies') return substr($w, 0, -3) . 'y';
+    if ($n > 4 && substr($w, -3) === 'oes') return substr($w, 0, -2);
+    if ($n > 4 && preg_match('/(ches|shes|sses|xes)$/', $w)) return substr($w, 0, -2);
+    if ($n > 3 && substr($w, -1) === 's' && substr($w, -2) !== 'ss' && substr($w, -2) !== 'us') return substr($w, 0, -1);
+    return $w;
+}
+function fc_line_words(string $line): array {
+    static $stop = null; if ($stop === null) $stop = array_flip(FC_STOP);
+    $line = strtolower(preg_replace('/\([^)]*\)/', ' ', $line));
+    $out = [];
+    foreach (preg_split('/[^a-z]+/', $line) as $w) {
+        if (strlen($w) < 3 || isset($stop[$w])) continue;
+        $w = fc_norm_word($w);
+        if (strlen($w) < 3 || isset($stop[$w])) continue;
+        $out[] = $w;
+    }
+    return array_slice(array_values(array_unique($out)), -3);
+}
+function fc_ing_lines($json): array {
+    $a = is_array($json) ? $json : json_decode((string)$json, true);
+    if (!is_array($a)) return [];
+    $out = [];
+    foreach ($a as $i) $out[] = is_array($i) ? trim(($i['amount'] ?? '') . ' ' . ($i['item'] ?? '')) : (string)$i;
+    return $out;
+}
+$pdo->exec('CREATE TABLE IF NOT EXISTS fc_jobs (name VARCHAR(40) NOT NULL PRIMARY KEY, cursor_id BIGINT UNSIGNED NOT NULL DEFAULT 0, done TINYINT NOT NULL DEFAULT 0, info TEXT NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+$pdo->exec('CREATE TABLE IF NOT EXISTS recipe_words (word_crc INT UNSIGNED NOT NULL, recipe_id BIGINT UNSIGNED NOT NULL, line_no TINYINT UNSIGNED NOT NULL, PRIMARY KEY (word_crc, recipe_id, line_no), KEY idx_rw_recipe (recipe_id, word_crc)) ENGINE=InnoDB');
+$pdo->exec('CREATE TABLE IF NOT EXISTS recipe_word_df (word_crc INT UNSIGNED NOT NULL PRIMARY KEY, word VARCHAR(40) NOT NULL, df INT UNSIGNED NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+$cursor = (int)($pdo->query("SELECT cursor_id FROM fc_jobs WHERE name = 'words'")->fetchColumn() ?: 0);
+$maxId = (int)$pdo->query('SELECT MAX(id) FROM recipes')->fetchColumn();
+$limit = max(200, min(5000, (int)($opts['chunk'] ?? 3000)));
+$say("3. Ingredient index from id $cursor to $maxId, $limit recipes a step...");
+$setJob = $pdo->prepare('INSERT INTO fc_jobs (name, cursor_id, done) VALUES (\'words\', ?, ?) ON DUPLICATE KEY UPDATE cursor_id = VALUES(cursor_id), done = VALUES(done)');
+$sel = $pdo->prepare('SELECT id, ingredients_json FROM recipes WHERE id > ? ORDER BY id ASC LIMIT ' . $limit);
+$t0 = microtime(true); $done = 0;
+while ($cursor < $maxId) {
+    $sel->execute([$cursor]); $rows = $sel->fetchAll();
+    if (!$rows) break;
+    $vals = []; $df = []; $last = $cursor;
+    foreach ($rows as $r) {
+        $id = (int)$r['id']; $last = $id; $seen = [];
+        foreach (fc_ing_lines($r['ingredients_json']) as $ln => $line) {
+            if ($ln > 250) break;
+            foreach (fc_line_words($line) as $w) {
+                $crc = crc32($w); $vals[] = "($crc,$id,$ln)";
+                if (!isset($seen[$crc])) { $seen[$crc] = 1; if (!isset($df[$crc])) $df[$crc] = [$w, 0]; $df[$crc][1]++; }
+            }
+        }
+    }
+    $pdo->beginTransaction();
+    foreach (array_chunk($vals, 4000) as $part) $pdo->exec('INSERT IGNORE INTO recipe_words (word_crc, recipe_id, line_no) VALUES ' . implode(',', $part));
+    foreach (array_chunk($df, 1000, true) as $part) {
+        $p = []; foreach ($part as $crc => [$w, $c]) array_push($p, $crc, $w, $c);
+        $pdo->prepare('INSERT INTO recipe_word_df (word_crc, word, df) VALUES ' . implode(',', array_fill(0, count($part), '(?,?,?)')) . ' ON DUPLICATE KEY UPDATE df = df + VALUES(df)')->execute($p);
+    }
+    $setJob->execute([$last, $last >= $maxId ? 1 : 0]);
+    $pdo->commit();
+    $cursor = $last; $done += count($rows);
+    if ($done % ($limit * 20) < $limit) { $rate = $done / max(1, microtime(true) - $t0); $say(sprintf('   at id %d of %d (%d recipes/s, about %d min left)', $cursor, $maxId, $rate, ($maxId - $cursor) / max(1, $rate) / 60)); }
+}
+$say('3. Ingredient index done: ' . $pdo->query('SELECT COUNT(*) FROM recipe_word_df')->fetchColumn() . ' different words.');
