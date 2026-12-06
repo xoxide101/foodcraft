@@ -5,6 +5,8 @@
  * and the owner edits all of it in the app (Manage › Category tree): nothing about categories is written in the code.
  *   fc_cat         the branches. Numbers: the USDA group code for the Food roots (1300 Beef products, 1301 Steak…),
  *                  5000+ for the Dish tree, 10000+ for anything added by hand.
+ *   fc_cat_word    the match words, one row each: (tree, word) → branch. A word belongs to one branch per tree (the key
+ *                  makes sure of it), so "chicken broth" can never be on two branches at once.
  *   fc_recipe_cat  which branches a recipe belongs to: one P (primary) per tree and any number of S (secondary), each
  *                  marked auto or hand (hand ones are never changed by the sorter). Filled in step 2.
  * The raw food facts (nutrition) will hang off the same Food branches, so categories and nutrition share one list of foods.
@@ -18,7 +20,6 @@ function fcc_tables(PDO $pdo): void {
         tree ENUM('food','dish') NOT NULL,
         parent_id INT UNSIGNED NULL,
         name VARCHAR(80) NOT NULL,
-        words TEXT NULL,
         weight TINYINT UNSIGNED NOT NULL DEFAULT 40,
         scope ENUM('both','title','ingredients') NOT NULL DEFAULT 'both',
         sorts TINYINT NOT NULL DEFAULT 1,
@@ -38,6 +39,19 @@ function fcc_tables(PDO $pdo): void {
         PRIMARY KEY (recipe_id, cat_id),
         KEY rc_cat (cat_id, role, recipe_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS fc_cat_word (
+        tree ENUM('food','dish') NOT NULL,
+        word VARCHAR(120) NOT NULL,
+        cat_id INT UNSIGNED NOT NULL,
+        PRIMARY KEY (tree, word),
+        KEY cw_cat (cat_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    // the first version kept the words as a comma list on fc_cat: move them into fc_cat_word once
+    if ($pdo->query("SHOW COLUMNS FROM fc_cat LIKE 'words'")->fetch()) {
+        $ins = $pdo->prepare('INSERT IGNORE INTO fc_cat_word (tree, word, cat_id) VALUES (?, ?, ?)');
+        foreach ($pdo->query('SELECT id, tree, words FROM fc_cat ORDER BY tree, sort_order, id')->fetchAll() as $r) foreach (fcc_words((string)$r['words']) as $w) $ins->execute([$r['tree'], $w, $r['id']]);
+        $pdo->exec('ALTER TABLE fc_cat DROP COLUMN words');
+    }
     if (!(int)$pdo->query('SELECT COUNT(*) FROM fc_cat')->fetchColumn()) fcc_seed($pdo);
 }
 
@@ -416,21 +430,23 @@ function fcc_seed_data(): array {
 }
 
 function fcc_seed(PDO $pdo): void {
-    $ins = $pdo->prepare('INSERT INTO fc_cat (id, tree, parent_id, name, words, weight, scope, sorts, sort_order, usda_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    $ins = $pdo->prepare('INSERT INTO fc_cat (id, tree, parent_id, name, weight, scope, sorts, sort_order, usda_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    $wIns = $pdo->prepare('INSERT IGNORE INTO fc_cat_word (tree, word, cat_id) VALUES (?, ?, ?)');   // the first branch to list a word keeps it
     $pdo->beginTransaction();
     try {
         foreach (fcc_seed_data() as $tree => $roots) {
             $scope = $tree === 'dish' ? 'title' : 'both';
             foreach ($roots as $ri => [$code, $name, $w, $kids]) {
                 $rootId = (int)$code;
-                $ins->execute([$rootId, $tree, null, $name, '', $w, $scope, $w > 0 ? 1 : 0, $ri, $tree === 'food' ? $code : null]);
+                $ins->execute([$rootId, $tree, null, $name, $w, $scope, $w > 0 ? 1 : 0, $ri, $tree === 'food' ? $code : null]);
                 $next = $rootId + 1; $ki = 0;
                 // children take root+1, root+2…; grandchildren follow straight after their parent (all inside the root's hundred)
-                $add = function (array $kids, int $parent, int $defW) use (&$add, &$next, &$ki, $ins, $tree, $scope) {
+                $add = function (array $kids, int $parent, int $defW) use (&$add, &$next, &$ki, $ins, $wIns, $tree, $scope) {
                     foreach ($kids as $k) {
                         $kName = $k[0]; $kWords = $k[1] ?? ''; $kW = (int)($k[2] ?? $defW); $kSorts = isset($k[3]) ? (int)$k[3] : ($kW > 0 ? 1 : 0);
                         $id = $next++;
-                        $ins->execute([$id, $tree, $parent, $kName, $kWords, $kW, $scope, $kSorts, $ki++, null]);
+                        $ins->execute([$id, $tree, $parent, $kName, $kW, $scope, $kSorts, $ki++, null]);
+                        foreach (fcc_words($kWords) as $word) $wIns->execute([$tree, $word, $id]);
                         if (!empty($k[4])) $add($k[4], $id, $kW);
                     }
                 };
@@ -445,11 +461,12 @@ function fcc_seed(PDO $pdo): void {
 function fcc_nodes(PDO $pdo): array {
     static $nodes = null; if ($nodes !== null) return $nodes;
     $nodes = [];
-    foreach ($pdo->query('SELECT id, tree, parent_id, name, words, weight, scope, sorts, active, sort_order, usda_code, note FROM fc_cat ORDER BY tree, sort_order, id') as $r) {
+    foreach ($pdo->query('SELECT id, tree, parent_id, name, weight, scope, sorts, active, sort_order, usda_code, note FROM fc_cat ORDER BY tree, sort_order, id') as $r) {
         $nodes[(int)$r['id']] = ['id' => (int)$r['id'], 'tree' => $r['tree'], 'parent' => $r['parent_id'] === null ? null : (int)$r['parent_id'],
-            'name' => $r['name'], 'words' => (string)$r['words'], 'weight' => (int)$r['weight'], 'scope' => $r['scope'], 'sorts' => (int)$r['sorts'],
+            'name' => $r['name'], 'words' => [], 'weight' => (int)$r['weight'], 'scope' => $r['scope'], 'sorts' => (int)$r['sorts'],
             'active' => (int)$r['active'], 'sort' => (int)$r['sort_order'], 'usda' => $r['usda_code'], 'note' => $r['note']];
     }
+    foreach ($pdo->query('SELECT cat_id, word FROM fc_cat_word ORDER BY cat_id, word') as $r) if (isset($nodes[(int)$r['cat_id']])) $nodes[(int)$r['cat_id']]['words'][] = $r['word'];
     return $nodes;
 }
 function fcc_path(array $nodes, int $id): string {
@@ -468,8 +485,8 @@ function fcc_matcher(array $nodes, string $tree): array {
     $map = [];
     foreach ($nodes as $n) {
         if ($n['tree'] !== $tree || !$n['active']) continue;
-        foreach (fcc_words($n['words']) as $p) {
-            if (!isset($map[$p])) $map[$p] = $n['id'];
+        foreach ($n['words'] as $p) {
+            $map[$p] = $n['id'];
             // the one-of form too: "cinnamon rolls" also finds "cinnamon roll", "cherries" finds "cherry"
             $one = preg_match('/ies$/', $p) ? preg_replace('/ies$/', 'y', $p) : (preg_match('/[^s]s$/', $p) ? substr($p, 0, -1) : '');
             if ($one !== '' && strlen($one) > 2 && !isset($map[$one])) $map[$one] = $n['id'];
@@ -522,6 +539,14 @@ function fcc_classify(PDO $pdo, string $title, array $lines): array {
             if (!$ingScope($id) || isset($seen[$id])) continue; $seen[$id] = true;
             $note($id, $w, 'line ' . ($i + 1), $nodes[$id]['weight'] * max(0.4, 1 - 0.06 * $i));
         }
+        // the title says "beef", the ingredients say "ground beef": the exact kind (same group) takes the title's credit
+        $root = function (int $id) use ($nodes) { for ($g = 0; $g < 12 && $nodes[$id]['parent']; $g++) $id = (int)$nodes[$id]['parent']; return $id; };
+        foreach (array_keys($score) as $tid) {
+            if (isset($seen[$tid])) continue;   // in the ingredients too: it stands on its own
+            $best = null;
+            foreach ($seen as $iid => $_) if ($iid !== $tid && isset($score[$iid]) && $root($iid) === $root($tid) && ($best === null || $score[$iid] > $score[$best])) $best = $iid;
+            if ($best !== null) { $score[$best] += $score[$tid]; unset($score[$tid]); }
+        }
         arsort($score);
         $first = true;
         foreach ($score as $id => $s) {
@@ -552,27 +577,33 @@ function fcc_route(PDO $pdo, string $route, string $method, array $body, ?array 
         if ($name === '') api_json(['error' => 'A branch needs a name.'], 400);
         $parent = ($body['parent'] ?? null) ? (int)$body['parent'] : null;
         if ($parent && !isset($nodes[$parent])) api_json(['error' => "There is no branch #{$parent}."], 400);
-        $tree = $parent ? $nodes[$parent]['tree'] : (in_array($body['tree'] ?? '', ['food', 'dish'], true) ? $body['tree'] : ($nodes[$id]['tree'] ?? 'food'));
+        $tree = $id && isset($nodes[$id]) ? $nodes[$id]['tree'] : ($parent ? $nodes[$parent]['tree'] : (in_array($body['tree'] ?? '', ['food', 'dish'], true) ? $body['tree'] : 'food'));
+        if ($parent && $nodes[$parent]['tree'] !== $tree) api_json(['error' => 'A branch stays in its own tree (Food or Dish): make a new one in the other tree instead.'], 400);
         if ($id && $parent) { // no loops: the new parent may not sit under this branch
             for ($p = $parent, $g = 0; $p && $g < 20; $p = (int)($nodes[$p]['parent'] ?? 0), $g++) if ($p === $id) api_json(['error' => 'A branch cannot go under itself.'], 400);
         }
-        $words = implode(', ', fcc_words((string)($body['words'] ?? '')));
-        $vals = [$tree, $parent, $name, $words, max(0, min(100, (int)($body['weight'] ?? 40))),
+        $words = is_array($body['words'] ?? null) ? fcc_words(implode(',', $body['words'])) : fcc_words((string)($body['words'] ?? ''));
+        $vals = [$tree, $parent, $name, max(0, min(100, (int)($body['weight'] ?? 40))),
             in_array($body['scope'] ?? '', ['both', 'title', 'ingredients'], true) ? $body['scope'] : ($tree === 'dish' ? 'title' : 'both'),
             !empty($body['sorts']) ? 1 : 0, array_key_exists('active', $body) ? (!empty($body['active']) ? 1 : 0) : 1,
             trim(mb_substr((string)($body['note'] ?? ''), 0, 255)) ?: null];
         if ($id) {
             if (!isset($nodes[$id])) api_json(['error' => "There is no branch #{$id}."], 404);
-            $pdo->prepare('UPDATE fc_cat SET tree = ?, parent_id = ?, name = ?, words = ?, weight = ?, scope = ?, sorts = ?, active = ?, note = ? WHERE id = ?')->execute(array_merge($vals, [$id]));
-            if ($tree !== $nodes[$id]['tree']) $pdo->prepare('UPDATE fc_cat SET tree = ? WHERE parent_id = ?')->execute([$tree, $id]);
+            $pdo->prepare('UPDATE fc_cat SET tree = ?, parent_id = ?, name = ?, weight = ?, scope = ?, sorts = ?, active = ?, note = ? WHERE id = ?')->execute(array_merge($vals, [$id]));
         } else {
             $order = (int)$pdo->query('SELECT COALESCE(MAX(sort_order), -1) + 1 FROM fc_cat WHERE parent_id ' . ($parent ? '= ' . $parent : 'IS NULL'))->fetchColumn();
-            $pdo->prepare('INSERT INTO fc_cat (tree, parent_id, name, words, weight, scope, sorts, active, note, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')->execute(array_merge($vals, [$order]));
+            $pdo->prepare('INSERT INTO fc_cat (tree, parent_id, name, weight, scope, sorts, active, note, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')->execute(array_merge($vals, [$order]));
             $id = (int)$pdo->lastInsertId();
         }
-        // words another branch of the same tree already has (the first one keeps them)
+        // the words: this branch's rows in fc_cat_word; a word another branch of the tree already has stays there (and is named)
+        $pdo->prepare('DELETE FROM fc_cat_word WHERE cat_id = ?')->execute([$id]);
+        $wIns = $pdo->prepare('INSERT IGNORE INTO fc_cat_word (tree, word, cat_id) VALUES (?, ?, ?)');
+        $owner = $pdo->prepare('SELECT w.cat_id, c.name FROM fc_cat_word w JOIN fc_cat c ON c.id = w.cat_id WHERE w.tree = ? AND w.word = ?');
         $clash = [];
-        foreach (fcc_words($words) as $w) foreach ($nodes as $n) if ($n['id'] !== $id && $n['tree'] === $tree && in_array($w, fcc_words($n['words']), true)) $clash[] = "\"{$w}\" is also on #{$n['id']} {$n['name']}";
+        foreach ($words as $w) {
+            $wIns->execute([$tree, mb_substr($w, 0, 120), $id]);
+            if (!$wIns->rowCount()) { $owner->execute([$tree, $w]); $o = $owner->fetch(); if ($o) $clash[] = ['word' => $w, 'id' => (int)$o['cat_id'], 'name' => $o['name']]; }
+        }
         api_json(['ok' => true, 'id' => $id, 'clash' => array_slice($clash, 0, 12)]);
     }
     if ($route === '/api/cats/order' && $method === 'POST') {
@@ -588,6 +619,7 @@ function fcc_route(PDO $pdo, string $route, string $method, array $body, ?array 
         if ((int)$kids->fetchColumn()) api_json(['error' => 'Move or delete the branches under it first.'], 400);
         $used = $pdo->prepare('SELECT COUNT(*) FROM fc_recipe_cat WHERE cat_id = ?'); $used->execute([$id]);
         if ((int)$used->fetchColumn()) { $pdo->prepare('UPDATE fc_cat SET active = 0 WHERE id = ?')->execute([$id]); api_json(['ok' => true, 'hidden' => true]); }
+        $pdo->prepare('DELETE FROM fc_cat_word WHERE cat_id = ?')->execute([$id]);
         $pdo->prepare('DELETE FROM fc_cat WHERE id = ?')->execute([$id]);
         api_json(['ok' => true]);
     }
