@@ -196,7 +196,6 @@ body {
 @media (prefers-reduced-motion: reduce) { .fci-inner { transition: none; } }
 .fci-flip { border: 1px solid rgba(0,0,0,.18); background: rgba(255,255,255,.6); color: inherit; font: inherit; font-weight: 600; cursor: pointer; padding: 1px 6px; border-radius: 4px; }
 .fci-flip:hover { background: rgba(0,0,0,.07); }
-.fci-head-back { align-items: baseline; }
 .fci-back-label { font-weight: 700; font-size: 14px; color: #222; }
 .fci-back-title { font-size: 11px; color: #777; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fci-steps { margin: 0; padding-left: 18px; }
@@ -209,7 +208,6 @@ body {
 .fci-big .fci-body { overflow-y: auto; scrollbar-width: thin; }
 .fci-big .fci-steps-body { -webkit-mask-image: none; mask-image: none; }
 .fci-big-bar { display: flex; gap: 8px; }
-.fci-simple .fci-steps li { border-bottom: .5px solid #bbb; line-height: 20px; font-size: 12.5px; }
 .fci-red { --fci-c: #d9534f; } .fci-orange { --fci-c: #e8873a; } .fci-yellow { --fci-c: #e0b62f; }
 .fci-green { --fci-c: #6aa84f; } .fci-blue { --fci-c: #4a86c5; } .fci-purple { --fci-c: #8e6cc0; }
 .fci-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -228,28 +226,32 @@ body {
 .fci-remix:hover { background: rgba(0,0,0,.07); }
 .fci-diets { color: #333; padding-top: 3px; line-height: 13px; }
 .fca-card-diets { color: var(--fc-ink); margin: -2px 0 8px; line-height: 13px; }
-/* Classic: white card, colour band on top, red header line, faint blue rules */
-.fci-classic .fci-face { background: #fdfdfb; border: 1px solid #d8d6cf; border-top: 7px solid var(--fci-c); padding: 6px 14px 7px; }   /* colour along the top, like grandma's card box */
-.fci-classic .fci-head { border-bottom: 1.5px solid #d9534f; padding-bottom: 2px; }
-.fci-classic .fci-body { font-size: 13px; line-height: 22px;
-  background-image: repeating-linear-gradient(to bottom, transparent 0 21px, #bcd0e6 21px 22px); }
-/* Simple: off-white, centred serif, small colour tab at the top */
-.fci-simple { font-family: Georgia, "Fraunces", serif; }
-.fci-simple .fci-face { background: #f6f5f1; border: 1px solid #d6d4cc; padding: 9px 18px 7px; }
-.fci-tab { position: absolute; top: 0; right: 18px; width: 28px; height: 11px; background: var(--fci-c); }
-/* The card turns over left-to-right, so anything on the edge is mirrored on the back: right on the front = left on the back */
-.fci-back .fci-tab { right: auto; left: 18px; }
-.fci-kicker { text-align: center; font-size: 11px; letter-spacing: 3px; color: #444; }
-.fci-simple .fci-head { justify-content: center; border-bottom: .5px solid #888; }
-.fci-simple .fci-title { text-align: center; font-style: italic; font-weight: 400; }
-.fci-simple .fci-meta { text-align: center; font-size: 11px; font-style: italic; color: #666; margin: 3px 0 4px; }
-.fci-label { text-align: center; font-size: 9.5px; letter-spacing: 2px; color: #555; margin-bottom: 1px; }
-.fci-simple .fci-ings li { border-bottom: .5px solid #bbb; line-height: 20px; font-size: 12.5px; }
-.fci-simple .fci-foot { font-style: italic; }
+/* Template engine: the paper comes from the template as variables (--p-*); blocks are stacked top to bottom */
+.fct .fci-face { background: var(--p-bg); border: 1px solid var(--p-edge); padding: var(--p-pad); color: var(--p-ink); }
+.fct-font-serif { font-family: Georgia, "Fraunces", serif; }
+.fct-b { min-width: 0; }
+.fci-tab { position: absolute; top: 0; background: var(--fci-c); }   /* left/right come from the template, mirrored on the back */
+.fct-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.fct-row > .fct-cell:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fct-row > .fct-cell:only-child { flex: 1; }
+.fct-cell .fci-title { display: inline; }
+.fct-under-accent { border-bottom: 1.5px solid var(--p-accent); padding-bottom: 2px; }
+.fct-under-thin { border-bottom: .5px solid var(--p-accent); padding-bottom: 1px; }
+.fct-grow { flex: 1; min-height: 0; overflow: hidden; }
+.fct-ruled { font-size: 13px; line-height: var(--p-gap);
+  background-image: repeating-linear-gradient(to bottom, transparent 0 calc(var(--p-gap) - 1px), var(--p-rule) calc(var(--p-gap) - 1px) var(--p-gap)); }
+.fct-itemlines li { border-bottom: .5px solid var(--p-rule); line-height: var(--p-gap); font-size: 12.5px; }
+.fct-text { color: #444; }
+.fci-small { font-size: 11px; color: #666; }
+.fci-quiet { font-size: 11px !important; color: #777 !important; font-weight: 400 !important; font-family: inherit !important; }
+.fct .fci-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fct-title.fct-b .fci-title { display: block; }
+.fct-row:last-child { padding-top: 4px; font-size: 11px; color: #666; align-items: center; }
+
 /* Lettering: handwritten title, or handwritten everywhere */
 .fci-hand-mixed .fci-title, .fci-hand-hand .fci-title { font-family: "Kalam", cursive; font-weight: 700; font-style: normal; }
-.fci-hand-hand .fci-body, .fci-hand-hand .fci-meta, .fci-hand-hand .fci-back-label, .fci-hand-hand .fci-foot > span:first-child { font-family: "Kalam", cursive; font-style: normal; }
-.fci-hand-hand.fci-classic .fci-body { font-size: 13.5px; }
+.fci-hand-hand .fci-body, .fci-hand-hand .fci-meta, .fci-hand-hand .fct-text, .fci-hand-hand .fci-small { font-family: "Kalam", cursive; font-style: normal; }
+.fci-hand-hand .fct-ruled { font-size: 13.5px; }
 .fci-hand-hand .fci-ings strong { font-weight: 700; }
 
 .fca-vis-public { color: var(--fc-accent-text); font-weight: 500; }

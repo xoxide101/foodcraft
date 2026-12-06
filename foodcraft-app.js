@@ -1774,7 +1774,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
       state.viewMode === 'cards' ? el('select', {
         className: 'fca-select', title: 'Card look',
         onChange: (e) => { state.cardStyle = e.target.value; try { localStorage.setItem('foodcraft.cardStyle', state.cardStyle); } catch (x) {} render(); },
-      }, [['classic', '🗂 Classic card'], ['simple', '🗂 Simple card'], ['plain', '▭ Plain']].map(([v, t]) => el('option', { value: v, text: t, selected: state.cardStyle === v }))) : null,
+      }, cardTemplates().map((t) => [t.id, '🗂 ' + t.name + ' card']).concat([['plain', '▭ Plain']]).map(([v, t]) => el('option', { value: v, text: t, selected: state.cardStyle === v }))) : null,
       state.viewMode === 'cards' && state.cardStyle !== 'plain' ? el('select', {
         className: 'fca-select', title: 'Lettering on the cards',
         onChange: (e) => { state.cardHand = e.target.value; try { localStorage.setItem('foodcraft.cardHand', state.cardHand); } catch (x) {} render(); },
@@ -1894,8 +1894,8 @@ export function mountFoodCraftApp(rootEl, options = {}) {
 
     if (window.FoodCraftDiet && window.FoodCraftDiet.key) nodes.push(window.FoodCraftDiet.key());   // the diet letters' key, always shown
     if (state.viewMode === 'cards') {
-      const idx = state.cardStyle === 'classic' || state.cardStyle === 'simple';
-      if (idx && state.cardHand !== 'typed') loadCardFont();
+      const idx = state.cardStyle !== 'plain';
+      if (idx) loadCardFont();   // templates may use the handwriting or typewriter fonts
       nodes.push(el('div', { className: 'fca-cards-grid' + (idx ? ' fci-grid' : '') }, state.recipes.map((r) => idx ? renderIndexCard(r) : renderRecipeCard(r))));
     } else if (state.viewMode === 'list') {
       nodes.push(el('div', { className: 'fca-table-wrap' }, [
@@ -1997,7 +1997,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
   function loadCardFont() {   // the handwriting font is only fetched when a card needs it
     if (cardFontAsked) return; cardFontAsked = true;
     const l = document.createElement('link'); l.rel = 'stylesheet';
-    l.href = 'https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&display=swap';
+    l.href = 'https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Caveat:wght@400;600&family=Special+Elite&display=swap';
     document.head.appendChild(l);
   }
   // Hover tips for anything shortened (minutes, srv, ing, the visibility icons, "+N more")
@@ -2037,83 +2037,129 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
     ]);
   }
   if (!window.__fciEsc) { window.__fciEsc = true; document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.bigCard) { state.bigCard = null; render(); } }); }
-  function renderIndexCard(r, big) {
-    const totalMin = (r.prepMinutes || 0) + (r.cookMinutes || 0);
+  // ── Card templates: a template is data — the paper (colour, edge, ruled lines, header line, where the colour mark goes)
+  //    and the spots (which field goes where, front and back). The engine below draws any template; flip, big card,
+  //    mirroring and hover tips work the same for all. Built-ins here; admin-made ones come from the server (later).
+  //    Block: { f: field, row: [blocks], under: 'accent'|'thin', align, italic, bold, caps, size, grow, cols, ruled, itemLines, max, text }
+  //    Fields: title, time, meta, text, ingredients, steps, diets, category, owner, stepcount, actions
+  const CARD_TEMPLATES = [
+    { id: 'classic', name: 'Classic', builtIn: true,
+      paper: { bg: '#fdfdfb', edge: '#d8d6cf', ink: '#2b2b2b', accent: '#d9534f', rule: '#bcd0e6', gap: 22, font: 'sans', pad: '6px 14px 7px' },
+      mark: { kind: 'band', size: 7 },
+      front: [
+        { row: [{ f: 'title' }, { f: 'time' }], under: 'accent' },
+        { f: 'ingredients', cols: 2, grow: true, ruled: true, max: 9 },
+        { f: 'diets' },
+        { row: [{ f: 'category' }, { f: 'actions' }] },
+      ],
+      back: [
+        { row: [{ f: 'text', text: 'Directions', bold: true, size: 14 }, { f: 'title', size: 11, quiet: true }], under: 'accent' },
+        { f: 'steps', grow: true, ruled: true },
+        { row: [{ f: 'stepcount' }, { f: 'actions' }] },
+      ] },
+    { id: 'simple', name: 'Simple', builtIn: true,
+      paper: { bg: '#f6f5f1', edge: '#d6d4cc', ink: '#2b2b2b', accent: '#888', rule: '#bbb', gap: 20, font: 'serif', pad: '9px 18px 7px' },
+      mark: { kind: 'tab', at: 'right', offset: 18, w: 28, h: 11 },
+      front: [
+        { f: 'text', text: 'RECIPE', align: 'center', caps: true, size: 11 },
+        { f: 'title', align: 'center', italic: true, under: 'thin' },
+        { f: 'meta', align: 'center', italic: true },
+        { f: 'text', text: 'INGREDIENTS', align: 'center', caps: true, size: 9.5 },
+        { f: 'ingredients', cols: 2, grow: true, itemLines: true, max: 8 },
+        { f: 'diets' },
+        { row: [{ f: 'owner' }, { f: 'actions' }], italic: true },
+      ],
+      back: [
+        { row: [{ f: 'text', text: 'Directions', bold: true, size: 14 }, { f: 'title', size: 11, quiet: true }], under: 'thin' },
+        { f: 'steps', grow: true, itemLines: true },
+        { row: [{ f: 'stepcount' }, { f: 'actions' }] },
+      ] },
+  ];
+  // Fonts a template can use (names are what the editor shows); handwriting fonts are fetched only when used
+  const CARD_FONTS = { sans: '"Plus Jakarta Sans", sans-serif', serif: 'Georgia, "Fraunces", serif', mono: '"JetBrains Mono", monospace',
+    hand: '"Kalam", cursive', script: '"Caveat", cursive', typewriter: '"Special Elite", "Courier New", monospace' };
+  function cardTemplates() { return CARD_TEMPLATES.concat(state.cardTemplatesExtra || []); }
+  function cardTemplate(id) { const all = cardTemplates(); return all.find((t) => t.id === id) || all[0]; }
+
+  function renderIndexCard(r, big, tplOverride) {
+    const tpl = tplOverride || cardTemplate(state.cardStyle);
+    const P = tpl.paper || {}, M = tpl.mark || { kind: 'none' };
     const ings = Array.isArray(r.ingredients) ? r.ingredients : [];
+    const steps = Array.isArray(r.instructions) ? r.instructions : [];
     const hue = cardHue(r);
-    const simple = state.cardStyle === 'simple';
     const vis = r.visibility || 'public';
     const visIcon = vis === 'public' ? '🌐' : vis === 'shared' ? '👥' : '🔒';
-    const shown = big ? ings : ings.slice(0, simple ? 8 : 9);   // the big card has room to scroll, so it lists them all
-    const ingList = el('ul', { className: 'fci-ings' }, [
-      ...shown.map((ing) => el('li', { title: ((ing.amount ? ing.amount + ' ' : '') + (ing.item || '')).trim() }, [
-        ing.amount ? el('strong', { text: ing.amount + ' ' }) : null, ing.item || '',
-      ])),
-      ings.length > shown.length ? el('li', { className: 'fci-more', title: moreTip(ings, shown.length), text: '+' + (ings.length - shown.length) + ' more' }) : null,
-    ]);
-    const remix = el('button', {
-      type: 'button', className: 'fci-remix', text: '✨ Remix', title: 'Make your own version of this recipe',
-      onClick: (e) => { e.stopPropagation(); state.remixSourceId = String(r.id); state.activeTab = 'remix'; render(); },
-    });
-    const diet = window.FoodCraftDiet ? window.FoodCraftDiet.badge(r) : null;
-    const steps = Array.isArray(r.instructions) ? r.instructions : [];
+    const visEl = () => el('span', { title: VIS_TIP[vis] || vis, text: visIcon });
     const flipBtn = (toBack) => el('button', {
       type: 'button', className: 'fci-flip', text: toBack ? '↻ Flip' : '↺ Front',
       title: toBack ? 'Turn the card over: the directions are on the back' : 'Back to the front of the card',
       onClick: (e) => {
         e.stopPropagation();
         const card = e.currentTarget.closest('.fci');
-        const on = card.classList.toggle('fci-flipped');
-        if (on) flippedCards.add(r.id); else flippedCards.delete(r.id);
+        if (card.classList.toggle('fci-flipped')) flippedCards.add(r.id); else flippedCards.delete(r.id);
       },
     });
-    const front = simple ? [
-      el('span', { className: 'fci-tab' }),
-      el('div', { className: 'fci-kicker', text: 'RECIPE' }),
-      el('div', { className: 'fci-head' }, el('h3', { className: 'fci-title', title: r.title, text: r.title })),
-      el('div', { className: 'fci-meta', title: timeTip(r) + ' · serves ' + (r.servings || 4), text: 'prep ' + (r.prepMinutes || 0) + 'm · cook ' + (r.cookMinutes || 0) + 'm · serves ' + (r.servings || 4) }),
-      el('div', { className: 'fci-label', text: 'INGREDIENTS' }),
-      el('div', { className: 'fci-body' }, ingList),
-      el('div', { className: 'fci-diets' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
-      el('div', { className: 'fci-foot' }, [
-        el('span', null, ['from the kitchen of: @' + (r.ownerUsername || 'owner') + ' ', el('span', { title: VIS_TIP[vis] || vis, text: visIcon })]),
-        el('span', { className: 'fci-acts' }, [diet, remix, flipBtn(true)]),
-      ]),
-    ] : [
-      el('div', { className: 'fci-head' }, [
-        el('h3', { className: 'fci-title', title: r.title, text: r.title }),
-        el('span', { className: 'fci-time', title: timeTip(r) + ' · serves ' + (r.servings || 4), text: totalMin + 'm · ' + (r.servings || 4) + ' srv' }),
-      ]),
-      el('div', { className: 'fci-body' }, ingList),
-      el('div', { className: 'fci-diets' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
-      el('div', { className: 'fci-foot' }, [
-        el('span', null, [[r.category, r.subcategory].filter(Boolean).join(' · ') + ' · ', el('span', { title: VIS_TIP[vis] || vis, text: visIcon })]),
-        el('span', { className: 'fci-acts' }, [diet, remix, flipBtn(true)]),
-      ]),
-    ];
-    const back = [
-      simple ? el('span', { className: 'fci-tab' }) : null,
-      el('div', { className: 'fci-head fci-head-back' }, [
-        el('span', { className: 'fci-back-label', text: 'Directions' }),
-        el('span', { className: 'fci-back-title', title: r.title, text: r.title }),
-      ]),
-      el('div', { className: 'fci-body fci-steps-body' }, steps.length
-        ? el('ol', { className: 'fci-steps' }, steps.map((t) => el('li', { text: t })))
-        : el('div', { className: 'fci-more', text: 'No directions written on this card.' })),
-      el('div', { className: 'fci-foot' }, [
-        el('span', { text: steps.length + ' step' + (steps.length === 1 ? '' : 's') + (big ? '' : ' · click the card to see it big') }),
-        el('span', { className: 'fci-acts' }, [flipBtn(false)]),
-      ]),
-    ];
+    const listOf = (items, b, kind) => {
+      const shown = big || !b.max ? items : items.slice(0, b.max);   // the big card lists everything
+      const kids = shown.map((it) => kind === 'steps' ? el('li', { text: it })
+        : el('li', { title: ((it.amount ? it.amount + ' ' : '') + (it.item || '')).trim() }, [it.amount ? el('strong', { text: it.amount + ' ' }) : null, it.item || '']));
+      if (items.length > shown.length) kids.push(el('li', { className: 'fci-more', title: kind === 'steps' ? 'Click the card to read them all' : moreTip(items, shown.length), text: '+' + (items.length - shown.length) + ' more' }));
+      return el(kind === 'steps' ? 'ol' : 'ul', { className: kind === 'steps' ? 'fci-steps' : 'fci-ings', style: b.cols ? 'grid-template-columns:repeat(' + b.cols + ',1fr)' : (kind === 'steps' ? null : 'grid-template-columns:1fr') }, kids);
+    };
+    const field = (b, side) => {
+      switch (b.f) {
+        case 'title': return el('h3', { className: 'fci-title' + (b.quiet ? ' fci-quiet' : ''), title: r.title, text: r.title });
+        case 'time': return el('span', { className: 'fci-time', title: timeTip(r) + ' · serves ' + (r.servings || 4), text: ((r.prepMinutes || 0) + (r.cookMinutes || 0)) + 'm · ' + (r.servings || 4) + ' srv' });
+        case 'meta': return el('div', { className: 'fci-meta', title: timeTip(r) + ' · serves ' + (r.servings || 4), text: 'prep ' + (r.prepMinutes || 0) + 'm · cook ' + (r.cookMinutes || 0) + 'm · serves ' + (r.servings || 4) });
+        case 'text': return el('span', { className: 'fci-text', text: b.text || '' });
+        case 'ingredients': return listOf(ings, b, 'ings');
+        case 'steps': return steps.length ? listOf(steps, b, 'steps') : el('div', { className: 'fci-more', text: 'No directions written on this card.' });
+        case 'diets': return window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null;
+        case 'category': return el('span', { className: 'fci-small' }, [[r.category, r.subcategory].filter(Boolean).join(' · ') + ' · ', visEl()]);
+        case 'owner': return el('span', { className: 'fci-small' }, ['from the kitchen of: @' + (r.ownerUsername || 'owner') + ' ', visEl()]);
+        case 'stepcount': return el('span', { className: 'fci-small', text: steps.length + ' step' + (steps.length === 1 ? '' : 's') + (big ? '' : ' · click the card to see it big') });
+        case 'actions': return el('span', { className: 'fci-acts' }, side === 'back' ? [flipBtn(false)] : [
+          window.FoodCraftDiet ? window.FoodCraftDiet.badge(r) : null,
+          el('button', { type: 'button', className: 'fci-remix', text: '✨ Remix', title: 'Make your own version of this recipe',
+            onClick: (e) => { e.stopPropagation(); state.remixSourceId = String(r.id); state.activeTab = 'remix'; render(); } }),
+          flipBtn(true),
+        ]);
+        default: return null;
+      }
+    };
+    const look = (b) => [b.align ? 'text-align:' + b.align : '', b.italic ? 'font-style:italic' : '', b.bold ? 'font-weight:700' : '',
+      b.spacing != null ? 'letter-spacing:' + b.spacing + 'em' : b.caps ? 'letter-spacing:.2em' : '', b.size ? 'font-size:' + b.size + 'px' : '',
+      b.font && CARD_FONTS[b.font] ? 'font-family:' + CARD_FONTS[b.font] : '', b.color ? 'color:' + b.color : ''].filter(Boolean).join(';');
+    const block = (b, side) => {
+      const cls = ['fct-b', 'fct-' + (b.row ? 'row' : b.f), b.under ? 'fct-under-' + b.under : '', b.grow ? 'fci-body fct-grow' : '',
+        b.ruled ? 'fct-ruled' : '', b.itemLines ? 'fct-itemlines' : '', b.f === 'steps' && !big ? 'fci-steps-body' : '',
+        b.f === 'meta' ? 'fci-meta' : '', b.f === 'diets' ? 'fci-diets' : ''].filter(Boolean).join(' ');
+      return el('div', { className: cls, style: look(b) || null }, b.row ? b.row.map((x) => el('span', { className: 'fct-cell fct-' + x.f, style: look(x) || null }, field(x, side))) : field(b, side));
+    };
+    // the colour mark; on the back it is mirrored (right on the front = left on the back)
+    const markFor = (side) => {
+      if (M.kind !== 'tab') return null;
+      const at = side === 'back' ? (M.at === 'left' ? 'right' : 'left') : (M.at || 'right');
+      return el('span', { className: 'fci-tab', style: at + ':' + (M.offset || 18) + 'px;width:' + (M.w || 28) + 'px;height:' + (M.h || 11) + 'px' });
+    };
+    const faceStyle = (side) => {
+      const sz = (M.size || 7) + 'px solid var(--fci-c)';
+      const edge = M.kind === 'band' ? 'border-top:' + sz
+        : M.kind === 'stripe' ? 'border-' + ((M.at || 'left') === 'left' ? (side === 'back' ? 'right' : 'left') : (side === 'back' ? 'left' : 'right')) + ':' + sz
+        : M.kind === 'border' ? 'border:' + (M.size || 2) + 'px solid var(--fci-c)' : '';
+      return edge;
+    };
+    const face = (side) => el('div', { className: 'fci-face fci-' + side, style: faceStyle(side) || null },
+      [markFor(side), ...(tpl[side] || []).map((b) => block(b, side))]);
+    const vars = '--p-bg:' + (P.bg || '#fff') + ';--p-edge:' + (P.edge || '#ccc') + ';--p-ink:' + (P.ink || '#2b2b2b') + ';--p-accent:' + (P.accent || '#d9534f')
+      + ';--p-rule:' + (P.rule || '#bcd0e6') + ';--p-gap:' + (P.gap || 22) + 'px;--p-pad:' + (P.pad || '8px 14px');
+    const fit = big ? (() => { const f = bigCardFit(); return ';zoom:' + f.z + ';width:' + f.w + 'px'; })() : '';
     return el('article', {
-      className: 'fci fci-' + (simple ? 'simple' : 'classic') + ' fci-hand-' + state.cardHand + ' fci-' + hue[0] + (flippedCards.has(r.id) ? ' fci-flipped' : '') + (big ? ' fci-big' : ''),
+      className: 'fci fct fct-font-' + (P.font || 'sans') + ' fci-hand-' + state.cardHand + ' fci-' + hue[0] + (flippedCards.has(r.id) ? ' fci-flipped' : '') + (big ? ' fci-big' : ''),
       title: hue[1] + ' · ' + [r.category, r.subcategory].filter(Boolean).join(' · '),
-      style: big ? (() => { const f = bigCardFit(); return 'zoom:' + f.z + ';width:' + f.w + 'px'; })() : null,
+      style: vars + (P.font && CARD_FONTS[P.font] ? ';font-family:' + CARD_FONTS[P.font] : '') + fit,
       onClick: big ? null : () => { state.bigCard = r; render(); },
-    }, el('div', { className: 'fci-inner' }, [
-      el('div', { className: 'fci-face fci-front' }, front),
-      el('div', { className: 'fci-face fci-back' }, back),
-    ]));
+    }, el('div', { className: 'fci-inner' }, [face('front'), face('back')]));
   }
 
   function renderRecipeCard(r) {
