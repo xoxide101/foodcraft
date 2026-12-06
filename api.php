@@ -26,6 +26,7 @@ header('Cache-Control: no-store');
 // ----------------------------------------------------------------------------
 
 function api_json($payload, int $status = 200): void {
+    if ($status >= 500 && is_array($payload) && isset($payload['error'])) $GLOBALS['fcDbError'] = (string)$payload['error'];   // for the database activity list
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode($payload, JSON_UNESCAPED_UNICODE);
@@ -72,6 +73,7 @@ function api_load_config(): array {
                 'password' => is_string($loaded['password'] ?? null) ? $loaded['password'] : '',
                 'dataDir' => trim((string)($loaded['dataDir'] ?? './data')),
                 'sessionSecret' => is_string($loaded['sessionSecret'] ?? null) ? $loaded['sessionSecret'] : '',
+                'servers' => array_values(array_filter(array_map('strval', (array)($loaded['servers'] ?? [])))),
             ];
         }
     }
@@ -853,7 +855,21 @@ if ($route === '') {
 }
 $route = '/' . ltrim($route, '/');
 
-$cfg = api_load_config();
+// the databases (craft-db.php, shared by every Craft app): a list in order of preference; each request uses the first one
+// that is alive and set up for FoodCraft. /api/db/* answer even when no database does (the status bar light, Diagnostics).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'craft-db.php';
+$cfgBase = api_load_config();
+if (strpos($route, '/api/db/') === 0) {
+    craft_db_route(__DIR__, 'foodcraft', $cfgBase, $route, $method, api_get_json_body(),
+        function () { $u = fc_craft_user(); return $u && (($u['role'] ?? '') === 'owner' || (((array)($u['approles'] ?? []))['foodcraft'] ?? '') === 'admin'); },
+        function () { return api_is_private_ip((string)($_SERVER['REMOTE_ADDR'] ?? '')); });
+    api_json(['error' => 'Unknown database route.'], 404);
+}
+$cfg = $cfgBase['found'] ? array_merge($cfgBase, craft_db_pick(__DIR__, 'foodcraft', $cfgBase)) : $cfgBase;
+$fcDbStart = microtime(true);
+register_shutdown_function(function () use ($cfg, $route, $method, $fcDbStart) {
+    if (!empty($cfg['id'])) craft_db_note('foodcraft', (string)$cfg['id'], $method . ' ' . $route, (microtime(true) - $fcDbStart) * 1000, $GLOBALS['fcDbError'] ?? null);
+});
 
 if (!$cfg['found'] || $cfg['password'] === '' || strtoupper(trim($cfg['password'])) === 'PASTE_YOUR_PASSWORD_HERE') {
     api_json([

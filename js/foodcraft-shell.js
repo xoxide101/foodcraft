@@ -92,10 +92,9 @@
     status.append(mk('span', null, seen.toLocaleString() + ' recipes' + (all > seen ? ' you can see (' + all.toLocaleString() + ' on the server)' : '')));
     status.append(mk('span', null, s.user ? 'Signed in: ' + (s.user.displayName || s.user.username) : 'Guest'));
     status.append(mk('span', 'grow'));
-    const db = mk('button', st ? 'ok' : null, st ? '● MariaDB · ' + (st.dbDatabase || 'foodcraft') : '○ Database…');
-    db.title = st ? 'Recipe database on ' + st.dbHost + ':' + st.dbPort + ' (open the statistics)' : 'Connecting to the recipe database';
-    db.onclick = () => { if (isOwner()) go('storage', 'stats'); };
-    status.append(db);
+    if (window.CraftDbStatus) {   // the shared database light: every database, alive / unconfigured / down, preferred, in use, activity
+      status.append(CraftDbStatus.mount(null, { app: 'FoodCraft', isOwner, request: (path, method, body) => A().api('/' + path, { method, body: method === 'GET' ? undefined : body }) }));
+    }
     const turbo = s.turboStatus ? Number(s.turboStatus.droppedIndexCount || 0) : 0;
     if (turbo > 0 || (s.turboStatus && s.turboStatus.leftoverNote)) { const t = mk('button', null, turbo > 0 ? '⚡ Turbo on: ' + turbo + ' indexes set aside' : '⚡ Turbo note left over'); t.title = 'Open the Turbo switch'; t.onclick = owner(() => go('storage', 'turbo')); status.append(t); }
   }

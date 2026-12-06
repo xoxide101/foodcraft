@@ -108,7 +108,7 @@ function resolveApiUrl(path) {
 async function apiRequest(path, options = {}) {
   const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
   if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
-  else { const ct = craftToken(); if (ct) headers['x-craft-token'] = ct; }
+  { const ct = craftToken(); if (ct) headers['x-craft-token'] = ct; }   // always: the shared parts (database light) check the Craft login
   const res = await fetch(resolveApiUrl(path), {
     method: options.method || 'GET',
     headers,
