@@ -382,11 +382,11 @@
           if (!document.querySelector('link[data-fc-app-css="1"]')) {
             var link = document.createElement('link');
             link.rel = 'stylesheet';
-            link.href = './foodcraft-app.css?v=20261206f';
+            link.href = './foodcraft-app.css?v=20261206h';
             link.setAttribute('data-fc-app-css', '1');
             document.head.appendChild(link);
           }
-          return import('./foodcraft-app.js?v=20261206g').then(function (mod) {
+          return import('./foodcraft-app.js?v=20261206h').then(function (mod) {
             if (!mod || typeof mod.mountFoodCraftApp !== 'function') {
               throw new Error('foodcraft-app.js loaded without mountFoodCraftApp export.');
             }

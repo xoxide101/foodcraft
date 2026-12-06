@@ -204,7 +204,7 @@ body {
 .fci-steps-body { -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent); mask-image: linear-gradient(to bottom, #000 82%, transparent); }
 .fci-big-backdrop { display: flex; align-items: center; justify-content: center; }
 .fci-big-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.fci-big { width: 360px; cursor: default; }
+.fci-big { width: min(92vw, calc(80vh * 5 / 3)); cursor: default; }   /* 5:3 still, just a much bigger card */
 .fci-big:hover { transform: none; }
 .fci-big .fci-body { overflow-y: auto; scrollbar-width: thin; }
 .fci-big .fci-steps-body { -webkit-mask-image: none; mask-image: none; }

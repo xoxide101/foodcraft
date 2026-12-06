@@ -2003,9 +2003,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
   const VIS_TIP = { public: 'Public: anyone can see this recipe', shared: 'Shared: only the people it is shared with', private: 'Private: only you' };
   function timeTip(r) { return 'Ready in ' + ((r.prepMinutes || 0) + (r.cookMinutes || 0)) + ' minutes (prep ' + (r.prepMinutes || 0) + ' min, cook ' + (r.cookMinutes || 0) + ' min)'; }
   function moreTip(list, from) { return 'Also: ' + list.slice(from).map((i) => ((i.amount ? i.amount + ' ' : '') + (i.item || '')).trim()).join(' · ') + ' (click the card for all)'; }
-  // The big card: the same card and template, scaled up to fill the screen (zoom keeps the layout exact)
-  const CARD_BASE_W = 360;
-  function bigCardZoom() { return Math.max(1, Math.min((window.innerWidth * 0.9) / CARD_BASE_W, (window.innerHeight * 0.78) / (CARD_BASE_W * 0.6))).toFixed(2); }
+  // The big card: a huge index card of the same template, with writing the same size as on the small card (more room, not bigger letters)
   function renderBigCard() {
     const r = state.bigCard; if (!r) return null;
     const close = () => { state.bigCard = null; render(); };
@@ -2020,7 +2018,6 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
     ]);
   }
   if (!window.__fciEsc) { window.__fciEsc = true; document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.bigCard) { state.bigCard = null; render(); } }); }
-  window.addEventListener('resize', () => { const b = document.querySelector('.fci-big'); if (b) b.style.zoom = bigCardZoom(); });
   function renderIndexCard(r, big) {
     const totalMin = (r.prepMinutes || 0) + (r.cookMinutes || 0);
     const ings = Array.isArray(r.ingredients) ? r.ingredients : [];
@@ -2092,7 +2089,6 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
     return el('article', {
       className: 'fci fci-' + (simple ? 'simple' : 'classic') + ' fci-hand-' + state.cardHand + ' fci-' + hue[0] + (flippedCards.has(r.id) ? ' fci-flipped' : '') + (big ? ' fci-big' : ''),
       title: hue[1] + ' · ' + [r.category, r.subcategory].filter(Boolean).join(' · '),
-      style: big ? 'zoom:' + bigCardZoom() : null,
       onClick: big ? null : () => { state.bigCard = r; render(); },
     }, el('div', { className: 'fci-inner' }, [
       el('div', { className: 'fci-face fci-front' }, front),
