@@ -440,6 +440,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
     letterCounts: {},
     viewMode: 'cards',
     cardStyle: (function () { try { return localStorage.getItem('foodcraft.cardStyle') || 'classic'; } catch (e) { return 'classic'; } })(),   // classic | simple | plain
+    recordInfo: (function () { try { return localStorage.getItem('foodcraft.recordInfo') !== '0'; } catch (e) { return true; } })(),   // the debug strip under each card
     cardHand: (function () { try { return localStorage.getItem('foodcraft.cardHand') || 'mixed'; } catch (e) { return 'mixed'; } })(),       // typed | mixed | hand
     showFilters: false,
     filters: {
@@ -1780,6 +1781,11 @@ export function mountFoodCraftApp(rootEl, options = {}) {
         className: 'fca-select', title: 'Lettering on the cards',
         onChange: (e) => { state.cardHand = e.target.value; try { localStorage.setItem('foodcraft.cardHand', state.cardHand); } catch (x) {} render(); },
       }, [['typed', 'Aa Typed'], ['mixed', '✎ Handwritten title'], ['hand', '✎ Handwritten']].map(([v, t]) => el('option', { value: v, text: t, selected: state.cardHand === v }))) : null,
+      state.viewMode === 'cards' ? el('button', {
+        type: 'button', className: 'fca-btn' + (state.recordInfo ? ' fca-btn-primary' : ''), text: 'ⓘ Record info',
+        title: 'Show or hide the record line under each card: record ID, UID, checksum and hashes, for looking things up (remembered)',
+        onClick: () => { state.recordInfo = !state.recordInfo; try { localStorage.setItem('foodcraft.recordInfo', state.recordInfo ? '1' : '0'); } catch (x) {} render(); },
+      }) : null,
       el('button', {
         type: 'button',
         className: 'fca-btn' + (state.showFilters ? ' fca-btn-primary' : ''),
@@ -1897,7 +1903,10 @@ export function mountFoodCraftApp(rootEl, options = {}) {
     if (state.viewMode === 'cards') {
       const idx = state.cardStyle !== 'plain';
       if (idx) loadCardFont();   // templates may use the handwriting or typewriter fonts
-      nodes.push(el('div', { className: 'fca-cards-grid' + (idx ? ' fci-grid' : '') }, state.recipes.map((r) => idx ? renderIndexCard(r) : renderRecipeCard(r))));
+      nodes.push(el('div', { className: 'fca-cards-grid' + (idx ? ' fci-grid' : '') }, state.recipes.map((r) => {
+        const card = idx ? renderIndexCard(r) : renderRecipeCard(r);
+        return state.recordInfo ? el('div', { className: 'fci-cell' }, [card, renderRecordInfo(r)]) : card;
+      })));
     } else if (state.viewMode === 'list') {
       nodes.push(el('div', { className: 'fca-table-wrap' }, [
         el('table', { className: 'fca-table' }, [
@@ -2028,6 +2037,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
     return el('div', { className: 'fca-modal-backdrop fci-big-backdrop', onClick: (e) => { if (e.target === e.currentTarget) close(); } }, [
       el('div', { className: 'fci-big-wrap' }, [
         renderIndexCard(r, true),
+        state.recordInfo ? renderRecordInfo(r, true) : null,
         el('div', { className: 'fci-big-bar' }, [
           el('button', { type: 'button', className: 'fca-btn', text: 'A−', title: 'Smaller writing on the card (remembered)', onClick: () => nudgeText(-1) }),
           el('button', { type: 'button', className: 'fca-btn', text: 'A+', title: 'Bigger writing on the card (remembered)', onClick: () => nudgeText(1) }),
@@ -2210,6 +2220,40 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
           sel.j == null && (sel.block.f === 'ingredients' || sel.block.f === 'steps') ? row('Most on the small card', range(sel.block, 'max', 0, 20, 1, 0), '0 = as many as fit; the big card always lists them all') : null,
         ]) : null,
       ]),
+    ]);
+  }
+
+  // the record line under a card, for debugging and look-ups: every ID and hash, short on the card, whole on hover,
+  // copied whole on click; ⧉ copies them all as one block to paste into a chat or a ticket
+  function renderRecordInfo(r, big) {
+    const copy = (txt, btn) => {
+      const done = () => { btn.classList.add('fci-rec-ok'); setTimeout(() => btn.classList.remove('fci-rec-ok'), 900); };
+      // the servers are plain http, where navigator.clipboard does not exist: copy through a hidden text box instead
+      const old = () => { const t = document.createElement('textarea'); t.value = txt; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;left:-9999px;top:0';
+        document.body.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (x) {} t.remove(); if (ok) done(); else window.prompt('Copy:', txt); };
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(done, old); else old();
+    };
+    const item = (label, value, tip, short) => value == null || value === '' ? null : el('button', {
+      type: 'button', className: 'fci-rec-i', title: tip + ': ' + value + ' — click to copy',
+      onClick: (e) => { e.stopPropagation(); copy(String(value), e.currentTarget); },
+    }, [el('b', { text: label }), ' ' + (short ? String(value).slice(0, short) : value)]);
+    const all = {
+      recordId: r.id, recipeUid: r.recipeUid, checksum: r.checksum, titleHash: r.titleHash, ingredientHash: r.ingredientHash,
+      contentHash: r.contentHash, sourceBatch: r.sourceBatch, sourceType: r.sourceType, title: r.title, category: [r.category, r.subcategory].filter(Boolean).join(' › '),
+      owner: r.ownerUsername, visibility: r.visibility, createdAt: r.createdAt, updatedAt: r.updatedAt, server: location.host,
+    };
+    return el('div', { className: 'fci-rec' + (big ? ' fci-rec-big' : '') }, [
+      !String(r.title || '').trim() ? el('span', { className: 'fci-rec-bad', title: 'This recipe has no title in the database', text: 'no title' }) : null,
+      item('ID', r.id, 'Record ID (the row in the recipes table)'),
+      item('UID', r.recipeUid, 'Recipe UID: stays the same when the recipe is copied between servers'),
+      item('CHK', r.checksum, 'Checksum: the start of the content hash, changes when anything in the recipe changes'),
+      item('T#', r.titleHash, 'Title hash (SHA-256 of the title)', 8),
+      item('I#', r.ingredientHash, 'Ingredient hash (SHA-256 of the ingredients)', 8),
+      item('C#', r.contentHash, 'Content hash (SHA-256 of title + ingredients + directions)', 8),
+      item('SRC', r.sourceBatch, 'Source: the import batch this recipe came from'),
+      item('UPD', r.updatedAt, 'Last changed (server time)'),
+      el('button', { type: 'button', className: 'fci-rec-i fci-rec-all', text: '⧉ All', title: 'Copy every ID and hash of this recipe as one block (to paste for a look-up)',
+        onClick: (e) => { e.stopPropagation(); copy(JSON.stringify(all, null, 1), e.currentTarget); } }),
     ]);
   }
 
