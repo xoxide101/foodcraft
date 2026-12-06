@@ -539,7 +539,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
     // QNAP MariaDB Turbo Bulk Mode
     turboStatus: null,
     turboBusy: false,
-    autoTurboEnabled: true,
+    autoTurboEnabled: (function () { try { return localStorage.getItem('foodcraft.autoTurbo') === 'on'; } catch (e) { return false; } })(),   // off unless you switch it on
     turboLastReport: null,
 
     // Database Statistics & Cleanup
@@ -3675,9 +3675,11 @@ export function mountFoodCraftApp(rootEl, options = {}) {
               el('p', { className: 'fca-muted', text: 'Designed for multi-million-row CSV/JSONL imports on QNAP MariaDB 10.5+: combines 100-row multi-value INSERTs, single-query batch IN(...) dedupe, session unique/FK fast-load pragmas, 1,000-row chunks, and deferring 11 heavy secondary + FULLTEXT indexes during load.' }),
             ]),
             el('div', { className: 'fca-row' }, [
-              !isActive
-                ? el('button', { type: 'button', className: 'fca-btn fca-btn-primary', disabled: state.turboBusy, text: state.turboBusy ? 'Engaging Turbo...' : '⚡ Engage Turbo Mode Now', onClick: () => handleTurboBegin('Manual QNAP MariaDB Turbo Mode') })
-                : el('button', { type: 'button', className: 'fca-btn fca-btn-primary', disabled: state.turboBusy, text: state.turboBusy ? 'Rebuilding Indexes...' : '🔧 Rebuild All MariaDB Indexes & FULLTEXT', onClick: handleTurboEnd }),
+              // one switch: Turbo On / Off (Off puts the set-aside indexes back; with none set aside it only clears the note)
+              el('span', { style: 'font-weight:700;', text: 'Turbo: ' + (isActive ? 'On' : 'Off') + (turbo && turbo.leftoverNote ? ' (old note left over)' : '') }),
+              (isActive || (turbo && turbo.leftoverNote))
+                ? el('button', { type: 'button', className: 'fca-btn fca-btn-primary', disabled: state.turboBusy, text: state.turboBusy ? 'Turning off…' : 'Turn Turbo off', title: isActive ? 'Puts the ' + turbo.droppedIndexCount + ' set-aside indexes back (can take a while on 2 million recipes)' : 'Every index is in place: this only clears the old note', onClick: handleTurboEnd })
+                : el('button', { type: 'button', className: 'fca-btn', disabled: state.turboBusy, text: state.turboBusy ? 'Turning on…' : 'Turn Turbo on', title: 'Sets 11 search indexes aside for a big import; search is slow until you turn it off again', onClick: () => { if (confirm('Turn Turbo on? Search gets slow until you turn it off again (only for big imports).')) handleTurboBegin('Turned on by hand'); } }),
               el('button', { type: 'button', className: 'fca-btn', disabled: state.dbStatsLoading, text: state.dbStatsLoading ? 'Scanning...' : '↻ Refresh Index Table', onClick: () => loadDbStats() }),
             ]),
           ]),
@@ -3687,7 +3689,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
           ]),
           el('div', { className: 'fca-row', style: 'margin-top:12px;justify-content:space-between;padding:10px 12px;border:1px solid var(--fc-edge);border-radius:8px;background:var(--fc-subtle);' }, [
             el('label', { style: 'display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;cursor:pointer;' }, [
-              el('input', { type: 'checkbox', checked: state.autoTurboEnabled, onChange: (e) => { state.autoTurboEnabled = e.target.checked; render(); } }),
+              el('input', { type: 'checkbox', checked: state.autoTurboEnabled, onChange: (e) => { state.autoTurboEnabled = e.target.checked; try { localStorage.setItem('foodcraft.autoTurbo', e.target.checked ? 'on' : 'off'); } catch (x) {} render(); } }),
               'Auto-Engage QNAP MariaDB Turbo on imports of 500+ rows (1,000-row chunks + automatic index rebuild on finish)',
             ]),
             state.turboLastReport
@@ -4195,7 +4197,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
       el('div', { className: 'fca-panel', style: 'padding:12px 16px;border-color:' + (turbo && turbo.droppedIndexCount > 0 ? 'var(--fc-warn)' : 'var(--fc-accent)') + ';' }, [
         el('div', { className: 'fca-row', style: 'justify-content:space-between;' }, [
           el('label', { style: 'display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;cursor:pointer;' }, [
-            el('input', { type: 'checkbox', checked: state.autoTurboEnabled, onChange: (e) => { state.autoTurboEnabled = e.target.checked; render(); } }),
+            el('input', { type: 'checkbox', checked: state.autoTurboEnabled, onChange: (e) => { state.autoTurboEnabled = e.target.checked; try { localStorage.setItem('foodcraft.autoTurbo', e.target.checked ? 'on' : 'off'); } catch (x) {} render(); } }),
             '⚡ QNAP MariaDB Auto-Turbo Mode (1,000-row chunks · 100-row multi-INSERT · batch IN dedupe · defer/rebuild 11 secondary+FULLTEXT indexes)',
           ]),
           el('div', { className: 'fca-row' }, [

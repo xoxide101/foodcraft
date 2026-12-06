@@ -97,7 +97,7 @@
     db.onclick = () => { if (isOwner()) go('storage', 'stats'); };
     status.append(db);
     const turbo = s.turboStatus ? Number(s.turboStatus.droppedIndexCount || 0) : 0;
-    if (turbo > 0) { const t = mk('button', null, '⚡ Turbo: ' + turbo + ' indexes waiting'); t.onclick = () => go('storage', 'turbo'); status.append(t); }
+    if (turbo > 0 || (s.turboStatus && s.turboStatus.leftoverNote)) { const t = mk('button', null, turbo > 0 ? '⚡ Turbo on: ' + turbo + ' indexes set aside' : '⚡ Turbo note left over'); t.title = 'Open the Turbo switch'; t.onclick = owner(() => go('storage', 'turbo')); status.append(t); }
   }
 
   function build() {

@@ -3240,9 +3240,11 @@ function api_mariadb_turbo_status(PDO $pdo): array {
         $meta = [];
     }
 
-    $isActive = count($dropped) > 0 || !empty($meta['active']);
+    // On only while indexes are really set aside; a note left behind with every index in place is just a leftover
+    $isActive = count($dropped) > 0;
     return [
         'active' => $isActive,
+        'leftoverNote' => !$isActive && !empty($meta['active']),
         'engine' => 'mariadb',
         'sessionCount' => $isActive ? 1 : 0,
         'ftsPaused' => $ftsPaused,
