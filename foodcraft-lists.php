@@ -100,20 +100,33 @@ function fcw_plan(PDO $pdo, string $job, int $from, int $to, int $chunk): int {
     return $add;
 }
 /** check the next chunk out: ['id', 'id_from', 'id_to'] or null when there is nothing left to take */
+/** run $f again when two workers trip over each other's locks (deadlock / lock wait): the ledger's small writes are safe to repeat */
+function fcw_again(callable $f) {
+    for ($try = 1; ; $try++) {
+        try { return $f(); }
+        catch (PDOException $e) { if ($try >= 8 || !in_array((int)($e->errorInfo[1] ?? 0), [1213, 1205], true)) throw $e; usleep(random_int(50000, 250000) * $try); }
+    }
+}
 function fcw_take(PDO $pdo, string $job, string $worker, int $staleMin = 15): ?array {
     fcw_table($pdo);
-    $pdo->prepare("UPDATE fc_work SET state = 'todo', token = NULL WHERE job = ? AND state = 'out' AND taken_at < NOW() - INTERVAL {$staleMin} MINUTE")->execute([$job]);
+    // lines left "out" by a worker that died go back to todo (looked at once a minute per worker, written only when there are some)
+    static $swept = 0;
+    if (time() - $swept > 60) {
+        $swept = time();
+        $st = $pdo->prepare("SELECT id FROM fc_work WHERE job = ? AND state = 'out' AND taken_at < NOW() - INTERVAL {$staleMin} MINUTE"); $st->execute([$job]);
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $lid) fcw_again(fn () => $pdo->prepare("UPDATE fc_work SET state = 'todo', token = NULL WHERE id = ? AND state = 'out'")->execute([$lid]));
+    }
     $token = bin2hex(random_bytes(8));
     $up = $pdo->prepare("UPDATE fc_work SET state = 'out', worker = ?, token = ?, taken_at = NOW(), tries = tries + 1 WHERE job = ? AND state = 'todo' ORDER BY id_from LIMIT 1");
-    $up->execute([$worker, $token, $job]);
+    fcw_again(fn () => $up->execute([$worker, $token, $job]));
     if (!$up->rowCount()) return null;
     $st = $pdo->prepare('SELECT id, id_from, id_to FROM fc_work WHERE token = ?'); $st->execute([$token]);
     return $st->fetch(PDO::FETCH_ASSOC) ?: null;
 }
 /** check a chunk back in (done, or failed with the error: a failed line can be put back with fcw_retry) */
 function fcw_back(PDO $pdo, int $lineId, ?int $rows, int $ms, ?string $error = null): void {
-    $pdo->prepare("UPDATE fc_work SET state = ?, done_at = NOW(), rows_done = ?, ms = ?, error = ?, token = NULL WHERE id = ?")
-        ->execute([$error === null ? 'in' : 'failed', $rows, $ms, $error === null ? null : mb_substr($error, 0, 255), $lineId]);
+    fcw_again(fn () => $pdo->prepare("UPDATE fc_work SET state = ?, done_at = NOW(), rows_done = ?, ms = ?, error = ?, token = NULL WHERE id = ?")
+        ->execute([$error === null ? 'in' : 'failed', $rows, $ms, $error === null ? null : mb_substr($error, 0, 255), $lineId]));
 }
 function fcw_retry(PDO $pdo, string $job): int { return $pdo->exec("UPDATE fc_work SET state = 'todo', error = NULL WHERE job = " . $pdo->quote($job) . " AND state = 'failed'"); }
 function fcw_clear(PDO $pdo, string $job): void { fcw_table($pdo); $pdo->prepare('DELETE FROM fc_work WHERE job = ?')->execute([$job]); }
