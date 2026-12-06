@@ -170,3 +170,35 @@ on hold today) in Container Station, with three parts:
       The start page now goes straight into the app when the database answers (no "Launch" click).
 - [ ] 5. A look-up engine (talk first): when asked for a PDF, picture or screenshot, it knows where to look up
       definitions, settings, layouts, forms, books and other sources.
+
+## 2026-12-06: titles, marks, record info, diet sets
+- [x] **Record info on every card** (ⓘ Record info, on by default): ID, UID, CHK, T#/I#/C# hashes, source, updated, ⧉ All
+      (JSON). Red chip = no title; amber chip = a made-up title.
+- [x] **34 recipes had dash-only titles in the source CSV** (Recipes1M, food.com negative ids). They were named from their
+      main ingredients; each is listed in `fc_title_auto` (recipe id, made from, when). The repair does the same for new ones.
+- [x] **Marks don't count in sorting or search** (the user: "special chars shouldn't impact sorting… should be ignored on
+      search"). ONE rule, `fc_key_sql()` / `fc_key_php()` in foodcraft-lists.php: keep letters, digits and spaces, squeeze
+      spaces, lower case. "--4 Cheese Baked Ziti--" sorts under C; "?Chicken? and Grits" under C; "$100 Cake" under 0-9.
+      Search goes word by word, and also matches the words glued together ("kfc" finds "K~F~C Cole Slaw").
+      `fc_sortkey_upgrade()` moves an older database onto the rule (.41 done: 500,736 lines re-keyed).
+- [ ] **Title marks clean-up** (how titles look, not how they sort): the user may do it by hand first. Survey on .41:
+      start with a mark 866 · `--` 1,173 · `~` 248 · repeated marks 1,378 · ! inside 2,449 · ? inside 305 (some are broken
+      letters, "Zh?U") · symbols `*#[]` 3,755 (contest tags like `#5FIX`) · emoji 21.
+- [ ] **Diet sets: one number for every combination of the 13 diet letters.** Each letter is one bit; a recipe's set is the
+      sum, 0–8191, so every combination has its own number and the number reads back into its letters (no clashes).
+
+      | Bit | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+      |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+      | Letter | K keto | G gluten-free | D dairy-free | E egg-free | N tree-nut-free | n peanut-free | A no alcohol | s no added sugar | V vegan | v vegetarian | P pescatarian | S soy-free | H no pork |
+      | Value | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | 1024 | 2048 | 4096 |
+
+      - `recipes.diet_mask` SMALLINT UNSIGNED, copied to `recipe_list` and indexed.
+      - `fc_diet_set` (small reference table, one line per set that occurs): mask (key), letters (`G·V·S`), label,
+        recipe count, copyable ID `D-2306`.
+      - Has at least these diets: `diet_mask & want = want`. Exactly this set: `diet_mask = 2306`.
+      - Bit numbers never move; a new diet takes bit 13 and on, old numbers stay right.
+      - Saved sets: a person (household member) keeps their set as a number; "make it fit" works out the missing bits.
+- [ ] **Standards for the whole database** (draft with counts first): full unit names or one set of short forms; fraction
+      repair (the source lost the slash: "12 lb" = 1/2 lb, "1 14 cups" = 1 1/4 cups); the same rules for every import.
+- [ ] **One-time copy .41 → .8** (2026-12-06): .41 is the work copy. Dump 4.3 GB in 33 s; load into `foodcraft_new` on .8,
+      row counts compared, then one rename swap (the old .8 tables kept as `foodcraft_old_20261206`).
