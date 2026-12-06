@@ -203,8 +203,10 @@ body {
 .fci-acts { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .fci-remix { border: 0; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; padding: 2px 5px; border-radius: 4px; }
 .fci-remix:hover { background: rgba(0,0,0,.07); }
-/* Classic: white card, colour stripe, red header line, faint blue rules */
-.fci-classic { background: #fdfdfb; border: 1px solid #d8d6cf; border-left: 7px solid var(--fci-c); padding: 9px 14px 7px 12px; }
+.fci-diets { color: #333; padding-top: 3px; line-height: 13px; }
+.fca-card-diets { color: var(--fc-ink); margin: -2px 0 8px; line-height: 13px; }
+/* Classic: white card, colour band on top, red header line, faint blue rules */
+.fci-classic { background: #fdfdfb; border: 1px solid #d8d6cf; border-top: 7px solid var(--fci-c); padding: 6px 14px 7px; }   /* colour along the top, like grandma's card box */
 .fci-classic .fci-head { border-bottom: 1.5px solid #d9534f; padding-bottom: 2px; }
 .fci-classic .fci-body { font-size: 13px; line-height: 22px;
   background-image: repeating-linear-gradient(to bottom, transparent 0 21px, #bcd0e6 21px 22px); }

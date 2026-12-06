@@ -1890,6 +1890,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
       return el('div', null, nodes);
     }
 
+    if (window.FoodCraftDiet && window.FoodCraftDiet.key) nodes.push(window.FoodCraftDiet.key());   // the diet letters' key, always shown
     if (state.viewMode === 'cards') {
       const idx = state.cardStyle === 'classic' || state.cardStyle === 'simple';
       if (idx && state.cardHand !== 'typed') loadCardFont();
@@ -1902,6 +1903,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
             el('th', { text: 'Category' }),
             el('th', { text: 'Cuisine' }),
             el('th', { text: 'Time' }),
+            el('th', { text: 'Diets', title: 'V vegan · v vegetarian · P pescatarian · K keto · G gluten-free · D dairy-free · E egg-free · S soy-free · N tree-nut-free · n peanut-free · H no pork · A no alcohol · s no added sugar (⊘ = not as it is)' }),
             el('th', { text: 'Checksum' }),
             el('th', { text: 'Visibility' }),
             el('th', { text: 'Action' }),
@@ -1912,6 +1914,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
               el('td', { style: 'color:var(--fc-accent-text);', text: [r.category, r.subcategory].filter(Boolean).join(' · ') }),
               el('td', { text: r.cuisine || 'Global' }),
               el('td', { className: 'fc-mono', text: ((r.prepMinutes || 0) + (r.cookMinutes || 0)) + 'm' }),
+              el('td', { style: 'white-space:nowrap;' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
               el('td', { className: 'fc-mono', style: 'font-size:11px;color:var(--fc-muted);', text: r.checksum ? r.checksum.slice(0, 8) : '—' }),
               el('td', { text: (r.visibility || 'public') + ' · @' + (r.ownerUsername || 'owner') }),
               el('td', null, el('button', {
@@ -1943,6 +1946,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
               el('span', { className: 'fca-card-time', text: ((r.prepMinutes || 0) + (r.cookMinutes || 0)) + 'm' }),
             ]),
             el('div', { style: 'font-weight:600;margin-top:4px;', text: r.title }),
+            el('div', { className: 'fca-card-diets' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
           ])
         )),
         activeRec ? renderRecipeDetailBody(activeRec, false) : null,
@@ -2023,6 +2027,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
       el('div', { className: 'fci-meta', text: 'prep ' + (r.prepMinutes || 0) + 'm · cook ' + (r.cookMinutes || 0) + 'm · serves ' + (r.servings || 4) }),
       el('div', { className: 'fci-label', text: 'INGREDIENTS' }),
       el('div', { className: 'fci-body' }, ingList),
+      el('div', { className: 'fci-diets' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
       el('div', { className: 'fci-foot' }, [
         el('span', { text: 'from the kitchen of: @' + (r.ownerUsername || 'owner') + ' ' + visIcon }),
         el('span', { className: 'fci-acts' }, [diet, remix]),
@@ -2033,6 +2038,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
         el('span', { className: 'fci-time', text: totalMin + 'm · ' + (r.servings || 4) + ' srv' }),
       ]),
       el('div', { className: 'fci-body' }, ingList),
+      el('div', { className: 'fci-diets' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
       el('div', { className: 'fci-foot' }, [
         el('span', { text: [r.category, r.subcategory].filter(Boolean).join(' · ') + ' · ' + visIcon }),
         el('span', { className: 'fci-acts' }, [diet, remix]),
@@ -2062,6 +2068,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
         ]),
         el('h3', { className: 'fca-card-title', text: r.title }),
         el('div', { className: 'fca-card-meta', text: ings.length + ' ing · ' + (r.servings || 4) + ' srv · ' + (r.cuisine || 'Global') }),
+        el('div', { className: 'fca-card-diets' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
         el('ul', { className: 'fca-card-ings' }, [
           ...ings.slice(0, 2).map((ing) =>
             el('li', null, [
@@ -2116,6 +2123,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
             : null,
         ]),
       ]),
+      el('div', { className: 'fca-card-diets', style: 'margin-top:8px;font-size:13px;' }, window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null),
       r.description ? el('p', { style: 'margin:10px 0 0;color:var(--fc-muted);', text: r.description }) : null,
       (r.lifestyleTags || []).length
         ? el('div', { className: 'fca-row', style: 'margin-top:10px;' }, r.lifestyleTags.map((t) => el('span', { className: 'fca-chip', text: t })))
