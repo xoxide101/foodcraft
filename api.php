@@ -1987,8 +1987,8 @@ if ($route === '/api/recipes' && $method === 'GET') {
     $cacheBase = 'lc|' . $T . '|' . $baseWhere . '|' . json_encode($params);
     // With Speed up done: first_letter / title_key (virtual, indexed) replace the per-row title functions.
     $fastCols = $narrow || (fc_has_col($pdo, 'first_letter') && fc_has_index($pdo, 'recipes', 'idx_recipes_title_key'));
-    $letterCounts = fc_cache_get($cacheBase, 86400);       // cleared on every change, so it can live long
-    if (!is_array($letterCounts)) {
+    // counted once (pages opened together wait for the first one's count), cleared on every change, so it can live long
+    $letterCounts = fc_remember($cacheBase, 86400, function () use ($pdo, $fastCols, $T, $baseWhere, $params, $visCount) {
         $lcStmt = $pdo->prepare($fastCols
             ? "SELECT IF(r.first_letter = '#', '0-9', r.first_letter) AS ltr, COUNT(*) AS cnt FROM {$T} r WHERE {$baseWhere} GROUP BY ltr"
             : "SELECT CASE
@@ -2002,8 +2002,8 @@ if ($route === '/api/recipes' && $method === 'GET') {
         foreach ($lcStmt->fetchAll() as $lr) {
             $letterCounts[(string)$lr['ltr']] = (int)$lr['cnt'];
         }
-        if ($letterCounts || !$visCount) fc_cache_put($cacheBase, $letterCounts);   // never keep "none" when there are some
-    }
+        return ($letterCounts || !$visCount) ? $letterCounts : null;   // never keep "none" when there are some
+    }) ?? [];
 
     if ($fastCols && ($startsWith === '0-9' || preg_match('/^[A-Z]$/', $startsWith) === 1)) {
         $clauses[] = 'r.first_letter = ?';
