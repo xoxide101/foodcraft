@@ -310,8 +310,8 @@ function fcc_seed_data(): array {
             ['Veal', 'veal, veal cutlets, veal scallopini, veal shanks, osso buco, ground veal', 90],
             ['Game', 'venison, deer, elk, bison, buffalo, rabbit, wild boar, moose, antelope, goat meat, squirrel', 90],
         ]],
-        ['1800', 'Baked products', 10, [
-            ['Bread', 'bread, bread slices, white bread, french bread, italian bread, sourdough bread, whole wheat bread, rye bread, bread cubes, stale bread, english muffins, bagels, hamburger buns, hot dog buns, buns, dinner rolls, rolls, pita bread, croissants', 20],
+        ['1800', 'Baked goods', 10, [
+            ['Bread products', 'bread, bread slices, white bread, french bread, italian bread, sourdough bread, whole wheat bread, rye bread, bread cubes, stale bread, english muffins, bagels, hamburger buns, hot dog buns, buns, dinner rolls, rolls, pita bread, croissants', 30, 1, [], 'ingredients'],   // bread IN a recipe; a recipe that MAKES bread is Dish › Breads
             ['Bread crumbs and croutons', 'bread crumbs, breadcrumbs, dry bread crumbs, panko, panko bread crumbs, italian bread crumbs, croutons, stuffing mix, cracker crumbs', 0, 0],
             ['Tortillas', 'tortilla, tortillas, flour tortillas, corn tortillas, taco shells, tortilla chips, tostada shells', 30],
             ['Crackers', 'crackers, graham crackers, graham cracker crumbs, graham cracker crust, saltines, saltine crackers, ritz crackers, oyster crackers, pretzels, pretzel sticks, pretzel twists', 15],
@@ -470,7 +470,7 @@ function fcc_seed(PDO $pdo): void {
                     foreach ($kids as $k) {
                         $kName = $k[0]; $kWords = $k[1] ?? ''; $kW = (int)($k[2] ?? $defW); $kSorts = isset($k[3]) ? (int)$k[3] : ($kW > 0 ? 1 : 0);
                         $id = $next++;
-                        $ins->execute([$id, $tree, $parent, $kName, $kW, $scope, $kSorts, $ki++, null]);
+                        $ins->execute([$id, $tree, $parent, $kName, $kW, $k[5] ?? $scope, $kSorts, $ki++, null]);
                         foreach (fcc_words($kWords) as $word) $wIns->execute([$tree, $word, $id]);
                         if (!empty($k[4])) $add($k[4], $id, $kW);
                     }
