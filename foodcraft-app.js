@@ -946,6 +946,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
   async function refreshAll() {
     await loadAuthAndConfig();
     render();   // who you are and your settings first (quick): the ribbon, Manage and your name show before the recipes arrive
+    loadCardTemplates();   // the owner's card templates (quietly; the built-in ones work without)
     await Promise.all([loadRecipes(false), loadCollections()]);
     if (state.user && !bgPollTimer) {
       pollServerBgJob();
@@ -2081,6 +2082,137 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
   function cardTemplates() { return CARD_TEMPLATES.concat(state.cardTemplatesExtra || []); }
   function cardTemplate(id) { const all = cardTemplates(); return all.find((t) => t.id === id) || all[0]; }
 
+
+  // ── Manage › Card templates (owner): change the paper and the spots with controls and see it on a sample card.
+  //    Click a spot on the sample to pick it. Saved templates go to the server and show in everyone's card list.
+  function loadCardTemplates() {
+    return apiRequest('/api/cardtpl').then((d) => { state.cardTemplatesExtra = Array.isArray(d.templates) ? d.templates : []; render(); }).catch(() => {});
+  }
+  const SAMPLE_RECIPE = { id: 'sample', title: 'Carrot Cake (Number One)', category: 'Desserts & Baking', subcategory: 'Cakes & Pastries', prepMinutes: 25, cookMinutes: 45, servings: 12,
+    visibility: 'public', ownerUsername: 'grandma',
+    ingredients: [{ amount: '2 c', item: 'flour' }, { amount: '2 c', item: 'sugar' }, { amount: '4', item: 'eggs' }, { amount: '3 c', item: 'grated carrots' },
+      { amount: '1 c', item: 'vegetable oil' }, { amount: '2 tsp', item: 'cinnamon' }, { amount: '2 tsp', item: 'baking soda' }, { amount: '1 tsp', item: 'salt' },
+      { amount: '1 c', item: 'chopped walnuts' }, { amount: '8 oz', item: 'cream cheese' }, { amount: '½ c', item: 'butter' }],
+    instructions: ['Heat the oven to 350°F and grease two 9-inch pans.', 'Beat the eggs, sugar and oil; stir in the flour, soda, salt and cinnamon.',
+      'Fold in the carrots and walnuts and pour into the pans.', 'Bake 40–45 minutes; cool before frosting.', 'Beat the cream cheese and butter, then frost the cake.'] };
+  const FIELD_NAMES = { title: 'Title', time: 'Time · servings', meta: 'Prep · cook · serves', text: 'Your own words', ingredients: 'Ingredients',
+    steps: 'Directions', diets: 'Diet letters', category: 'Category', owner: 'From the kitchen of', stepcount: 'Step count', actions: 'Buttons (Remix, Flip)' };
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  function tplEdit() {
+    if (!state.tplEdit) state.tplEdit = { t: clone(cardTemplate(state.cardStyle === 'plain' ? 'classic' : state.cardStyle)), side: 'front', sel: 'front:0', msg: '', sample: 'sample' };
+    return state.tplEdit;
+  }
+  function tplSel(E) {
+    const m = /^(front|back):(\d+)(?:\.(\d+))?$/.exec(E.sel || ''); if (!m) return null;
+    const list = E.t[m[1]] || [], i = +m[2], b = list[i]; if (!b) return null;
+    const j = m[3] != null ? +m[3] : null;
+    return { side: m[1], list, i, j, block: b, obj: j != null && b.row ? b.row[j] : b };
+  }
+  function renderCardTplView() {
+    if (!(state.user && state.user.role === 'owner')) return el('div', { className: 'fca-panel' }, [el('h2', { text: 'Card templates' }), el('p', { className: 'fca-muted', text: 'Card templates are made and changed by the owner. Log in to the Craft account as the owner, then open Manage › Card templates.' })]);
+    const E = tplEdit(), t = E.t, P = t.paper || (t.paper = {}), M = t.mark || (t.mark = { kind: 'none' });
+    const sample = E.sample === 'page' && state.recipes[0] ? state.recipes[0] : SAMPLE_RECIPE;
+    const redraw = () => { const box = document.getElementById('fct-preview'); if (box) { clearNode(box); previewInto(box); } };
+    const previewInto = (box) => {
+      const view = Object.assign(clone(t), { __edit: true, __sel: E.sel });
+      const front = renderIndexCard(sample, false, view), back = renderIndexCard(sample, false, view);
+      back.classList.add('fci-flipped');
+      box.append(el('div', { className: 'fct-prev-label', text: 'Front' }), front, el('div', { className: 'fct-prev-label', text: 'Back (the colour mark is mirrored)' }), back);
+    };
+    const pick = (e) => { const n = e.target.closest('[data-path]'); if (n) { e.stopPropagation(); e.preventDefault(); E.sel = n.getAttribute('data-path'); E.side = E.sel.split(':')[0]; render(); } };
+    const row = (label, ctl, tip) => el('label', { className: 'fct-ctl', title: tip || null }, [el('span', { text: label }), ctl]);
+    const colour = (obj, key, fallback) => el('input', { type: 'color', value: obj[key] || fallback, onInput: (e) => { obj[key] = e.target.value; redraw(); } });
+    const range = (obj, key, min, max, step, fallback, unit) => {
+      const out = el('span', { className: 'fct-val', text: (obj[key] ?? fallback) + (unit || '') });
+      return el('span', { className: 'fct-range' }, [el('input', { type: 'range', min, max, step, value: obj[key] ?? fallback,
+        onInput: (e) => { obj[key] = Number(e.target.value); out.textContent = e.target.value + (unit || ''); redraw(); } }), out]);
+    };
+    const select = (obj, key, opts, fallback, structural) => el('select', { className: 'fca-select', onChange: (e) => { const v = e.target.value; if (v === '') delete obj[key]; else obj[key] = v; structural ? render() : redraw(); } },
+      opts.map(([v, txt]) => el('option', { value: v, text: txt, selected: String(obj[key] ?? fallback) === v })));
+    const check = (obj, key, label, tip) => el('label', { className: 'fct-check', title: tip || null }, [el('input', { type: 'checkbox', checked: !!obj[key], onChange: (e) => { if (e.target.checked) obj[key] = true; else delete obj[key]; redraw(); } }), label]);
+    const fontOpts = [['', 'Same as the paper']].concat(Object.keys(CARD_FONTS).map((k) => [k, k[0].toUpperCase() + k.slice(1)]));
+    const sel = tplSel(E);
+    const say = (m) => { E.msg = m; render(); };
+    const save = async () => {
+      const send = clone(t); delete send.__edit; delete send.__sel;
+      if (send.builtIn) { delete send.builtIn; send.id = send.id + '-mine'; send.name = send.name + ' (mine)'; }   // built-ins are saved as your own copy
+      try {
+        await apiRequest('/api/cardtpl/save', { method: 'POST', body: { template: send } });
+        Object.assign(t, { id: send.id, name: send.name }); delete t.builtIn;
+        await loadCardTemplates(); say('Saved: "' + t.name + '" is in everyone’s card list now.');
+      }
+      catch (e) { say('Not saved: ' + e.message); }
+    };
+    const spotLabel = (b) => b.row ? b.row.map((x) => FIELD_NAMES[x.f] || x.f).join('  |  ') : (FIELD_NAMES[b.f] || b.f) + (b.f === 'text' && b.text ? ': ' + b.text : '');
+    const sideList = t[E.side] || (t[E.side] = []);
+    return el('div', { className: 'fct-editor' }, [
+      // left: the templates
+      el('div', { className: 'fca-panel fct-col' }, [
+        el('h3', { style: 'margin:0 0 8px;', text: 'Templates' }),
+        ...cardTemplates().map((x) => el('button', { type: 'button', className: 'fct-item' + (x.id === t.id ? ' active' : ''), title: x.builtIn ? 'Built in: changes are saved as your own copy' : 'Saved on the server',
+          text: (x.builtIn ? '🔒 ' : '🗂 ') + x.name, onClick: () => { state.tplEdit = { t: clone(x), side: 'front', sel: 'front:0', msg: '', sample: E.sample }; render(); } })),
+        el('div', { className: 'fct-btns' }, [
+          el('button', { type: 'button', className: 'fca-btn fca-btn-primary', text: t.builtIn ? 'Save as my copy' : 'Save', title: 'Save to the server: everyone can pick it in the card list', onClick: save }),
+          el('button', { type: 'button', className: 'fca-btn', text: 'Copy', title: 'Start a new template from this one', onClick: () => { const c = clone(t); c.builtIn = false; c.id = (t.id.replace(/-mine$|-\d+$/, '') + '-' + Date.now().toString(36).slice(-4)); c.name = t.name + ' copy'; state.tplEdit = { t: c, side: 'front', sel: 'front:0', msg: 'A copy: give it a name, then Save.', sample: E.sample }; render(); } }),
+          t.builtIn ? null : el('button', { type: 'button', className: 'fca-btn', text: 'Remove', title: 'Take it off the card list (kept on the server, can come back)', onClick: async () => {
+            if (!confirm('Take "' + t.name + '" off the card list?')) return;
+            try { await apiRequest('/api/cardtpl/delete', { method: 'POST', body: { id: t.id } }); state.tplEdit = null; await loadCardTemplates(); } catch (e) { say('Not removed: ' + e.message); } } }),
+        ]),
+        E.msg ? el('p', { className: 'fct-msg', text: E.msg }) : null,
+        row('Name', el('input', { className: 'fca-input', value: t.name || '', onInput: (e) => { t.name = e.target.value; } })),
+        t.builtIn ? el('p', { className: 'fca-muted fct-small', text: 'Built in: your changes are saved as your own copy.' }) : el('p', { className: 'fca-muted fct-small', text: 'Id: ' + t.id }),
+        row('Sample', select(E, 'sample', [['sample', 'Carrot cake (sample)'], ['page', 'First recipe on the page']], 'sample', true)),
+      ]),
+      // middle: the sample card, front and back; click a spot to pick it
+      el('div', { className: 'fct-col fct-mid' }, [
+        el('p', { className: 'fca-muted fct-small', text: 'Click a spot on the card to change it. What you see is what everyone gets.' }),
+        (() => { const box = el('div', { id: 'fct-preview', className: 'fct-preview' }); box.addEventListener('click', pick, true); previewInto(box); return box; })(),
+      ]),
+      // right: paper, colour mark, spots
+      el('div', { className: 'fca-panel fct-col fct-ctls' }, [
+        el('h4', { text: 'Paper' }),
+        row('Paper', colour(P, 'bg', '#ffffff')), row('Edge', colour(P, 'edge', '#cccccc')), row('Writing', colour(P, 'ink', '#2b2b2b')),
+        row('Header line', colour(P, 'accent', '#d9534f')), row('Ruled lines', colour(P, 'rule', '#bcd0e6')),
+        row('Line spacing', range(P, 'gap', 14, 34, 1, 22, 'px'), 'Distance between the ruled lines'),
+        row('Font', select(P, 'font', Object.keys(CARD_FONTS).map((k) => [k, k[0].toUpperCase() + k.slice(1)]), 'sans')),
+        row('Margins', el('input', { className: 'fca-input', value: P.pad || '8px 14px', title: 'top right bottom left, e.g. 6px 14px 7px', onInput: (e) => { P.pad = e.target.value; redraw(); } })),
+        el('h4', { text: 'Colour mark' }),
+        row('Kind', select(M, 'kind', [['band', 'Band along the top'], ['tab', 'Small tab'], ['stripe', 'Stripe down a side'], ['border', 'Border all round'], ['none', 'None']], 'none', true)),
+        M.kind === 'tab' || M.kind === 'stripe' ? row('Side', select(M, 'at', [['right', 'Right'], ['left', 'Left']], M.kind === 'tab' ? 'right' : 'left')) : null,
+        M.kind !== 'none' ? row('Size', range(M, 'size', 1, 14, 1, 7, 'px')) : null,
+        M.kind === 'tab' ? row('From the edge', range(M, 'offset', 0, 120, 2, 18, 'px')) : null,
+        el('h4', { text: 'Spots' }),
+        el('div', { className: 'fca-seg', style: 'margin-bottom:6px;' }, ['front', 'back'].map((sd) => el('button', { type: 'button', className: E.side === sd ? 'active' : '', text: sd === 'front' ? 'Front' : 'Back', onClick: () => { E.side = sd; E.sel = sd + ':0'; render(); } }))),
+        el('div', { className: 'fct-spots' }, sideList.map((b, i) => el('button', { type: 'button', className: 'fct-item' + (E.sel && E.sel.split('.')[0] === E.side + ':' + i ? ' active' : ''), text: (i + 1) + '. ' + spotLabel(b), onClick: () => { E.sel = E.side + ':' + i; render(); } }))),
+        el('div', { className: 'fct-btns' }, [
+          el('button', { type: 'button', className: 'fca-btn fca-btn-sm', text: '＋ Spot', title: 'Add a spot under the picked one', onClick: () => { const at = sel && sel.side === E.side ? sel.i + 1 : sideList.length; sideList.splice(at, 0, { f: 'text', text: 'Notes' }); E.sel = E.side + ':' + at; render(); } }),
+          sel ? el('button', { type: 'button', className: 'fca-btn fca-btn-sm', text: '＋ Beside', title: 'Add a spot on the same line, to the right', onClick: () => { const b = sel.block; if (!b.row) { const own = clone(b); ['under', 'grow', 'ruled', 'itemLines', 'cols', 'max'].forEach((k) => delete own[k]); Object.keys(b).forEach((k) => { if (!['under'].includes(k)) delete b[k]; }); b.row = [own]; } b.row.push({ f: 'text', text: '…' }); E.sel = sel.side + ':' + sel.i + '.' + (b.row.length - 1); render(); } }) : null,
+          sel ? el('button', { type: 'button', className: 'fca-btn fca-btn-sm', text: '↑', title: 'Move up', onClick: () => { if (sel.i > 0) { sel.list.splice(sel.i - 1, 0, sel.list.splice(sel.i, 1)[0]); E.sel = sel.side + ':' + (sel.i - 1); render(); } } }) : null,
+          sel ? el('button', { type: 'button', className: 'fca-btn fca-btn-sm', text: '↓', title: 'Move down', onClick: () => { if (sel.i < sel.list.length - 1) { sel.list.splice(sel.i + 1, 0, sel.list.splice(sel.i, 1)[0]); E.sel = sel.side + ':' + (sel.i + 1); render(); } } }) : null,
+          sel ? el('button', { type: 'button', className: 'fca-btn fca-btn-sm', text: '✕', title: 'Remove this spot', onClick: () => { if (sel.j != null) { sel.block.row.splice(sel.j, 1); if (sel.block.row.length === 1) { const only = sel.block.row[0]; delete sel.block.row; Object.assign(sel.block, only); } } else sel.list.splice(sel.i, 1); E.sel = E.side + ':0'; render(); } }) : null,
+        ]),
+        sel ? el('div', { className: 'fct-spot' }, [
+          el('h4', { text: 'Picked: ' + (sel.j != null ? 'part of line ' + (sel.i + 1) : 'line ' + (sel.i + 1)) + (sel.block.row && sel.j == null ? ' (click a part on the card to change it)' : '') }),
+          sel.block.row && sel.j == null ? null : row('Shows', select(sel.obj, 'f', Object.entries(FIELD_NAMES), 'text', true)),
+          sel.obj.f === 'text' ? row('Words', el('input', { className: 'fca-input', value: sel.obj.text || '', onInput: (e) => { sel.obj.text = e.target.value; redraw(); } })) : null,
+          row('Font', select(sel.obj, 'font', fontOpts, '')),
+          row('Size', range(sel.obj, 'size', 8, 30, 0.5, 13, 'px')),
+          row('Letter spacing', range(sel.obj, 'spacing', -0.05, 0.6, 0.01, 0, 'em'), 'Kerning: space between the letters'),
+          row('Line up', select(sel.obj, 'align', [['', 'Left'], ['center', 'Centre'], ['right', 'Right']], '')),
+          row('Colour', el('span', { className: 'fct-range' }, [colour(sel.obj, 'color', P.ink || '#2b2b2b'), el('button', { type: 'button', className: 'fca-btn fca-btn-sm', text: 'Paper’s', title: 'Use the paper’s writing colour', onClick: () => { delete sel.obj.color; redraw(); } })])),
+          el('div', { className: 'fct-checks' }, [check(sel.obj, 'bold', 'Bold'), check(sel.obj, 'italic', 'Italic'), check(sel.obj, 'caps', 'Spaced capitals')]),
+          sel.j == null ? row('Line under', select(sel.block, 'under', [['', 'None'], ['accent', 'Header line'], ['thin', 'Thin']], '')) : null,
+          sel.j == null && !sel.block.row ? el('div', { className: 'fct-checks' }, [
+            check(sel.block, 'grow', 'Fills the space', 'Takes the room that is left on the card'),
+            check(sel.block, 'ruled', 'Ruled lines', 'Writing sits on the ruled lines'),
+            check(sel.block, 'itemLines', 'Line under each item')]) : null,
+          sel.j == null && (sel.block.f === 'ingredients' || sel.block.f === 'steps') ? row('Columns', range(sel.block, 'cols', 1, 3, 1, sel.block.f === 'steps' ? 1 : 2)) : null,
+          sel.j == null && (sel.block.f === 'ingredients' || sel.block.f === 'steps') ? row('Most on the small card', range(sel.block, 'max', 0, 20, 1, 0), '0 = as many as fit; the big card always lists them all') : null,
+        ]) : null,
+      ]),
+    ]);
+  }
+
   function renderIndexCard(r, big, tplOverride) {
     const tpl = tplOverride || cardTemplate(state.cardStyle);
     const P = tpl.paper || {}, M = tpl.mark || { kind: 'none' };
@@ -2104,7 +2236,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
       const kids = shown.map((it) => kind === 'steps' ? el('li', { text: it })
         : el('li', { title: ((it.amount ? it.amount + ' ' : '') + (it.item || '')).trim() }, [it.amount ? el('strong', { text: it.amount + ' ' }) : null, it.item || '']));
       if (items.length > shown.length) kids.push(el('li', { className: 'fci-more', title: kind === 'steps' ? 'Click the card to read them all' : moreTip(items, shown.length), text: '+' + (items.length - shown.length) + ' more' }));
-      return el(kind === 'steps' ? 'ol' : 'ul', { className: kind === 'steps' ? 'fci-steps' : 'fci-ings', style: b.cols ? 'grid-template-columns:repeat(' + b.cols + ',1fr)' : (kind === 'steps' ? null : 'grid-template-columns:1fr') }, kids);
+      return el(kind === 'steps' ? 'ol' : 'ul', { className: kind === 'steps' ? 'fci-steps' : 'fci-ings', style: kind === 'steps' ? (b.cols > 1 ? 'column-count:' + b.cols + ';column-gap:16px' : null) : 'grid-template-columns:repeat(' + (b.cols || 1) + ',1fr)' }, kids);
     };
     const field = (b, side) => {
       switch (b.f) {
@@ -2130,11 +2262,13 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
     const look = (b) => [b.align ? 'text-align:' + b.align : '', b.italic ? 'font-style:italic' : '', b.bold ? 'font-weight:700' : '',
       b.spacing != null ? 'letter-spacing:' + b.spacing + 'em' : b.caps ? 'letter-spacing:.2em' : '', b.size ? 'font-size:' + b.size + 'px' : '',
       b.font && CARD_FONTS[b.font] ? 'font-family:' + CARD_FONTS[b.font] : '', b.color ? 'color:' + b.color : ''].filter(Boolean).join(';');
-    const block = (b, side) => {
+    const block = (b, side, path) => {
       const cls = ['fct-b', 'fct-' + (b.row ? 'row' : b.f), b.under ? 'fct-under-' + b.under : '', b.grow ? 'fci-body fct-grow' : '',
         b.ruled ? 'fct-ruled' : '', b.itemLines ? 'fct-itemlines' : '', b.f === 'steps' && !big ? 'fci-steps-body' : '',
         b.f === 'meta' ? 'fci-meta' : '', b.f === 'diets' ? 'fci-diets' : ''].filter(Boolean).join(' ');
-      return el('div', { className: cls, style: look(b) || null }, b.row ? b.row.map((x) => el('span', { className: 'fct-cell fct-' + x.f, style: look(x) || null }, field(x, side))) : field(b, side));
+      const node = el('div', { className: cls + (tpl.__sel === path ? ' fct-sel' : ''), style: look(b) || null, 'data-path': path },
+        b.row ? b.row.map((x, j) => el('span', { className: 'fct-cell fct-' + x.f + (tpl.__sel === path + '.' + j ? ' fct-sel' : ''), style: look(x) || null, 'data-path': path + '.' + j }, field(x, side))) : field(b, side));
+      return node;
     };
     // the colour mark; on the back it is mirrored (right on the front = left on the back)
     const markFor = (side) => {
@@ -2150,7 +2284,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
       return edge;
     };
     const face = (side) => el('div', { className: 'fci-face fci-' + side, style: faceStyle(side) || null },
-      [markFor(side), ...(tpl[side] || []).map((b) => block(b, side))]);
+      [markFor(side), ...(tpl[side] || []).map((b, i) => block(b, side, side + ':' + i))]);
     const vars = '--p-bg:' + (P.bg || '#fff') + ';--p-edge:' + (P.edge || '#ccc') + ';--p-ink:' + (P.ink || '#2b2b2b') + ';--p-accent:' + (P.accent || '#d9534f')
       + ';--p-rule:' + (P.rule || '#bcd0e6') + ';--p-gap:' + (P.gap || 22) + 'px;--p-pad:' + (P.pad || '8px 14px');
     const fit = big ? (() => { const f = bigCardFit(); return ';zoom:' + f.z + ';width:' + f.w + 'px'; })() : '';
@@ -2158,7 +2292,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
       className: 'fci fct fct-font-' + (P.font || 'sans') + ' fci-hand-' + state.cardHand + ' fci-' + hue[0] + (flippedCards.has(r.id) ? ' fci-flipped' : '') + (big ? ' fci-big' : ''),
       title: hue[1] + ' · ' + [r.category, r.subcategory].filter(Boolean).join(' · '),
       style: vars + (P.font && CARD_FONTS[P.font] ? ';font-family:' + CARD_FONTS[P.font] : '') + fit,
-      onClick: big ? null : () => { state.bigCard = r; render(); },
+      onClick: big || tpl.__edit ? null : () => { state.bigCard = r; render(); },
     }, el('div', { className: 'fci-inner' }, [face('front'), face('back')]));
   }
 
@@ -6251,6 +6385,8 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
       mainView = renderSetupView();
     } else if (state.activeTab === 'debug') {
       mainView = renderDebugView();
+    } else if (state.activeTab === 'cardtpl') {
+      mainView = renderCardTplView();
     }
 
     // In the Craft suite the title bar, ribbon and status bar (js/foodcraft-shell.js) replace the old top bar and side menu.

@@ -27,7 +27,7 @@
   });
 
   const PAGES = { explorer: 'Recipes', remix: 'Change a recipe', ideas: 'What can I make?', collections: 'Collections',
-    taxonomy: 'Categories & tags', storage: 'Import & database', setup: 'Setup & AI', debug: 'Health & logs' };
+    taxonomy: 'Categories & tags', cardtpl: 'Card templates', storage: 'Import & database', setup: 'Setup & AI', debug: 'Health & logs' };
 
   const A = () => window.FoodCraftApp;
   const S = () => (A() ? A().state : {});
@@ -126,6 +126,7 @@
       ] },
       { id: 'manage', label: 'Manage', hue: '#6d28d9', groups: [
         ['Sort', [Bt('Categories & tags', I.tag, owner(() => go('taxonomy')), { big: true })]],
+        ['Cards', [Bt('Card templates', I.cards, owner(() => go('cardtpl')), { big: true, title: 'Make and change the index card looks (paper, colour mark, fonts, spots) on a sample card' })]],
         ['Speed', [Bt('Speed up', I.bolt, owner(() => window.FoodCraftPantry && FoodCraftPantry.openSpeed()), { big: true, title: 'Sort columns, indexes and the ingredient index: faster pages and What can I make?' })]],
         ['Database', [{ col: [Bt('Import recipes', I.import, owner(() => go('storage', 'import'))), Bt('Statistics', I.chart, owner(() => go('storage', 'stats'))), Bt('Turbo & indexes', I.bolt, owner(() => go('storage', 'turbo')))] },
                       { col: [Bt('Record test', I.check, owner(() => go('storage', 'testing'))), Bt('Tidy & sort', I.clear, owner(() => go('storage', 'cleanup'))), Bt('Config & scripts', I.code, owner(() => go('storage', 'deploy')))] }]],
