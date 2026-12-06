@@ -858,6 +858,7 @@ $route = '/' . ltrim($route, '/');
 // the databases (craft-db.php, shared by every Craft app): a list in order of preference; each request uses the first one
 // that is alive and set up for FoodCraft. /api/db/* answer even when no database does (the status bar light, Diagnostics).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'craft-db.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'foodcraft-lists.php';   // the short tables (recipe_list, fc_ref)
 $cfgBase = api_load_config();
 if (strpos($route, '/api/db/') === 0) {
     craft_db_route(__DIR__, 'foodcraft', $cfgBase, $route, $method, api_get_json_body(),
@@ -1615,6 +1616,9 @@ function fc_cache_clear(): void {
 }
 if ($method !== 'GET' && preg_match('#^/api/(recipes|import|local|collections|taxonomy|source-lists)#', $route)) {
     fc_cache_clear();
+    // after the change is written: the short tables catch up (new and changed recipes; deleted ones are taken out
+    // where they are deleted). Big imports are left to the worker (a budget of 5,000 lines here).
+    register_shutdown_function(function () use ($pdo) { try { if (fcl_ready($pdo)) fcl_sync($pdo, 5000, 1000); } catch (Throwable $e) { /* the worker catches up */ } });
 }
 
 // --- Speed up: sort columns, indexes and the ingredient CRC index (owner jobs, small resumable steps) ----------
@@ -1879,11 +1883,14 @@ if ($route === '/api/recipes' && $method === 'GET') {
     // Search words and "must include" words go through the FULLTEXT index when it is there (fast); LIKE otherwise.
     // ...but only when many recipes are visible: a guest sees a few public ones, and the visibility index finds
     // those at once, while MATCH would first gather every match among all 2.2M rows.
+    // The short list (recipe_list) answers lists when it is built and the filters are ones it holds (no word search).
+    $listReady = fcl_ready($pdo);
+    if ($listReady) { try { $mx = (int)$pdo->query('SELECT COALESCE(MAX(id), 0) FROM recipes')->fetchColumn(); if ($mx > (int)fcl_cursor($pdo, 'list')['cursor_id']) fcl_sync($pdo, 2000, 1000); } catch (Throwable $e) { /* the worker catches up */ } }
     $visWhere = implode(' AND ', $clauses);
     $visKey = 'vis|' . $visWhere . '|' . json_encode($params);
     $visCount = fc_cache_get($visKey);
     if (!is_int($visCount)) {
-        $vs = $pdo->prepare("SELECT COUNT(*) AS c FROM recipes r WHERE {$visWhere}");
+        $vs = $pdo->prepare("SELECT COUNT(*) AS c FROM " . ($listReady ? 'recipe_list' : 'recipes') . " r WHERE {$visWhere}");
         $vs->execute($params);
         $visCount = (int)($vs->fetch()['c'] ?? 0);
         fc_cache_put($visKey, $visCount);
@@ -1962,14 +1969,16 @@ if ($route === '/api/recipes' && $method === 'GET') {
     }
 
     // Compute A-Z letterCounts BEFORE applying startsWith filter
+    $narrow = $listReady && $q === '' && $include === '' && $exclude === '' && $lifestyle === '';   // every filter is in recipe_list
+    $T = $narrow ? 'recipe_list' : 'recipes';
     $baseWhere = implode(' AND ', $clauses);
-    $cacheBase = 'lc|' . $baseWhere . '|' . json_encode($params);
+    $cacheBase = 'lc|' . $T . '|' . $baseWhere . '|' . json_encode($params);
     // With Speed up done: first_letter / title_key (virtual, indexed) replace the per-row title functions.
-    $fastCols = fc_has_col($pdo, 'first_letter') && fc_has_index($pdo, 'recipes', 'idx_recipes_title_key');
+    $fastCols = $narrow || (fc_has_col($pdo, 'first_letter') && fc_has_index($pdo, 'recipes', 'idx_recipes_title_key'));
     $letterCounts = fc_cache_get($cacheBase, 86400);       // cleared on every change, so it can live long
     if (!is_array($letterCounts)) {
         $lcStmt = $pdo->prepare($fastCols
-            ? "SELECT IF(r.first_letter = '#', '0-9', r.first_letter) AS ltr, COUNT(*) AS cnt FROM recipes r WHERE {$baseWhere} GROUP BY ltr"
+            ? "SELECT IF(r.first_letter = '#', '0-9', r.first_letter) AS ltr, COUNT(*) AS cnt FROM {$T} r WHERE {$baseWhere} GROUP BY ltr"
             : "SELECT CASE
                 WHEN UPPER(LEFT(TRIM(r.title), 1)) REGEXP '^[A-Z]$' THEN UPPER(LEFT(TRIM(r.title), 1))
                 ELSE '0-9'
@@ -2009,27 +2018,40 @@ if ($route === '/api/recipes' && $method === 'GET') {
         // title_key + id is one index, so a page reads 24 rows in order and stops (no sort of every visible recipe)
         'title_asc' => $fastCols ? 'r.title_key ASC, r.id ASC' : 'r.title ASC, r.id DESC',
         'title_desc' => $fastCols ? 'r.title_key DESC, r.id DESC' : 'r.title DESC, r.id DESC',
-        'category_asc' => 'r.category ASC, r.subcategory ASC, r.title ASC',
+        'category_asc' => $fastCols ? 'r.category ASC, r.subcategory ASC, r.title_key ASC' : 'r.category ASC, r.subcategory ASC, r.title ASC',
         'time_asc' => '(r.prep_minutes + r.cook_minutes) ASC, r.title ASC',
         'newest' => 'r.created_at DESC, r.id DESC',
     ];
     $orderBy = $orderMap[$sort] ?? 'r.title ASC, r.id DESC';
     $offset = ($page - 1) * $pageSize;
 
-    // Many visible recipes (the owner: all 2.2M) + title order: walk the title index from the start and stop after one page
-    // (left alone, MariaDB starts from users, gathers every recipe in a temporary table and sorts it: 2 minutes on .8).
-    // Few visible (a guest: a handful public): the normal plan (visibility index, then sort the few) is the fast one.
-    $walkTitle = $fastCols && $total > 5000 && $startsWith === '' && in_array($sort, ['title_asc', 'title_desc'], true);
-    $sql = "SELECT " . ($walkTitle ? 'STRAIGHT_JOIN ' : '') . "r.*, u.username AS owner_username, u.display_name AS owner_display_name, c.name AS collection_name
-            FROM recipes r" . ($walkTitle ? ' FORCE INDEX (idx_recipes_title_key)' : '') . "
-            JOIN users u ON u.id = r.owner_id
-            LEFT JOIN collections c ON c.id = r.collection_id
+    // Retrieve, then view (two steps). 1) only the ids of this page: the recipes table alone, so MariaDB can walk an
+    // index and stop after one page. 2) those few recipes in full, with owner and collection names.
+    // (Asked in one step with the names, MariaDB's planner reads all 2.2M rows and sorts them: minutes on .8.)
+    // Many visible (the owner) + title order: walk the title index. Few visible (a guest): the normal plan is the fast one.
+    $titleSort = in_array($sort, ['title_asc', 'title_desc'], true);
+    $force = '';
+    if ($narrow && $total > 5000) {   // the short list: the index that matches the view
+        if ($titleSort && $startsWith === '' && $category === '' && $cuisine === '' && $sourceBatch === '') $force = 'rl_title';
+        elseif ($titleSort && $startsWith !== '' && $category === '' && $cuisine === '' && $sourceBatch === '') $force = 'rl_letter';
+        elseif ($sort === 'newest' && $category === '' && $cuisine === '' && $sourceBatch === '') $force = 'rl_newest';
+    } elseif (!$narrow && $fastCols && $total > 5000 && $startsWith === '' && $titleSort) $force = 'idx_recipes_title_key';
+    $idStmt = $pdo->prepare("SET STATEMENT max_statement_time=20 FOR SELECT r.id FROM {$T} r" . ($force ? " FORCE INDEX ({$force})" : '') . "
             WHERE {$whereSql}
             ORDER BY {$orderBy}
-            LIMIT {$pageSize} OFFSET {$offset}";
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($params);
-    $recipes = api_hydrate_recipes($pdo, $stmt->fetchAll(), $currentUser);
+            LIMIT {$pageSize} OFFSET {$offset}");
+    $idStmt->execute($params);
+    $pageIds = array_map('intval', $idStmt->fetchAll(PDO::FETCH_COLUMN));
+    $rows = [];
+    if ($pageIds) {
+        $in = implode(',', $pageIds);
+        $byId = [];
+        foreach ($pdo->query("SELECT r.*, u.username AS owner_username, u.display_name AS owner_display_name, c.name AS collection_name
+                FROM recipes r JOIN users u ON u.id = r.owner_id LEFT JOIN collections c ON c.id = r.collection_id
+                WHERE r.id IN ({$in})")->fetchAll() as $row) $byId[(int)$row['id']] = $row;
+        foreach ($pageIds as $id) if (isset($byId[$id])) $rows[] = $byId[$id];   // in the page's order
+    }
+    $recipes = api_hydrate_recipes($pdo, $rows, $currentUser);
 
     api_json([
         'recipes' => $recipes,
@@ -2046,8 +2068,15 @@ if ($route === '/api/categories/summary' && $method === 'GET') {
     $where = api_visibility_where($currentUser, $params);
     $ck = 'cats|' . $where . '|' . json_encode($params);
     $cats = fc_cache_get($ck);
+    if (!is_array($cats) && fcl_ready($pdo) && (!$currentUser || $currentUser['role'] === 'owner')) {
+        // the reference table already holds every category with its counts (all, and public only for guests)
+        $n = $currentUser ? 'n' : 'n_public';
+        $cats = array_map(fn ($r) => ['category' => (string)$r['parent'], 'subcategory' => (string)$r['name'], 'count' => (int)$r['c']],
+            $pdo->query("SELECT parent, name, {$n} AS c FROM fc_ref WHERE kind = 'subcategory' AND {$n} > 0 ORDER BY {$n} DESC, parent ASC")->fetchAll());
+        fc_cache_put($ck, $cats);
+    }
     if (!is_array($cats)) {
-        $stmt = $pdo->prepare("SELECT r.category, r.subcategory, COUNT(*) AS count FROM recipes r WHERE {$where} GROUP BY r.category, r.subcategory ORDER BY count DESC, r.category ASC");
+        $stmt = $pdo->prepare("SELECT r.category, r.subcategory, COUNT(*) AS count FROM " . (fcl_ready($pdo) ? 'recipe_list' : 'recipes') . " r WHERE {$where} GROUP BY r.category, r.subcategory ORDER BY count DESC, r.category ASC");
         $stmt->execute($params);
         $cats = array_map(function ($r) {
             return ['category' => (string)$r['category'], 'subcategory' => (string)$r['subcategory'], 'count' => (int)$r['count']];
@@ -2607,6 +2636,7 @@ if (preg_match('#^/api/recipes/(\d+)$#', $route, $m) === 1) {
         if (!$row) api_json(['error' => 'Recipe not found.'], 404);
         if ((int)$row['owner_id'] !== (int)$u['id'] && $u['role'] !== 'owner') api_json(['error' => 'Permission denied.'], 403);
         $pdo->prepare('DELETE FROM recipes WHERE id = ?')->execute([$rid]);
+        try { $pdo->prepare('DELETE FROM recipe_list WHERE id = ?')->execute([$rid]); } catch (Throwable $e) { /* not built yet */ }
         api_json(['deleted' => true]);
     }
 }
@@ -3001,6 +3031,15 @@ if ($route === '/api/local/status' && $method === 'GET') {
     $vis = api_visibility_where($currentUser, $params);
     // three whole-table counts: kept until something changes (fc_cache_clear on every write)
     $stCounts = fc_cache_get('status|' . $vis . '|' . json_encode($params), 86400);
+    if (!is_array($stCounts) && fcl_ready($pdo)) {
+        // the short tables: the totals from the reference table (instant), the visible count from the thin list
+        $v = []; foreach ($pdo->query("SELECT name, n FROM fc_ref WHERE kind = 'visibility'") as $r) $v[(string)$r['name']] = (int)$r['n'];
+        $stCounts = fc_remember('status-acc|' . $vis . '|' . json_encode($params), 86400, function () use ($pdo, $vis, $params, $v) {
+            $a = $pdo->prepare("SELECT COUNT(*) AS c FROM recipe_list r WHERE {$vis}"); $a->execute($params);
+            return ['total' => array_sum($v), 'acc' => (int)($a->fetch()['c'] ?? 0), 'vis' => ['pub_cnt' => $v['public'] ?? 0, 'shr_cnt' => $v['shared'] ?? 0, 'prv_cnt' => $v['private'] ?? 0]];
+        });
+        fc_cache_put('status|' . $vis . '|' . json_encode($params), $stCounts);
+    }
     if (!is_array($stCounts)) {
         $accStmt = $pdo->prepare("SELECT COUNT(*) AS c FROM recipes r WHERE {$vis}");
         $accStmt->execute($params);
@@ -3988,11 +4027,15 @@ if ($route === '/api/local/stats' && $method === 'GET') {
 
     // Top Categories & Cuisines
     $topCategories = [];
-    foreach (fc_remember('stats-cats', 1800, fn () => $pdo->query("SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorized') AS cat, COUNT(*) AS cnt FROM recipes GROUP BY cat ORDER BY cnt DESC LIMIT 15")->fetchAll()) as $cr) {
+    foreach (fc_remember('stats-cats', 1800, fn () => $pdo->query(fcl_ready($pdo)
+        ? "SELECT IF(TRIM(name) = '', 'Uncategorized', name) AS cat, n AS cnt FROM fc_ref WHERE kind = 'category' ORDER BY n DESC LIMIT 15"
+        : "SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorized') AS cat, COUNT(*) AS cnt FROM recipes GROUP BY cat ORDER BY cnt DESC LIMIT 15")->fetchAll()) as $cr) {
         $topCategories[] = ['name' => (string)$cr['cat'], 'count' => (int)$cr['cnt']];
     }
     $topCuisines = [];
-    foreach (fc_remember('stats-cuisines', 1800, fn () => $pdo->query("SELECT COALESCE(NULLIF(TRIM(cuisine), ''), 'Global') AS cui, COUNT(*) AS cnt FROM recipes GROUP BY cui ORDER BY cnt DESC LIMIT 12")->fetchAll()) as $cu) {
+    foreach (fc_remember('stats-cuisines', 1800, fn () => $pdo->query(fcl_ready($pdo)
+        ? "SELECT IF(TRIM(name) = '', 'Global', name) AS cui, n AS cnt FROM fc_ref WHERE kind = 'cuisine' ORDER BY n DESC LIMIT 12"
+        : "SELECT COALESCE(NULLIF(TRIM(cuisine), ''), 'Global') AS cui, COUNT(*) AS cnt FROM recipes GROUP BY cui ORDER BY cnt DESC LIMIT 12")->fetchAll()) as $cu) {
         $topCuisines[] = ['name' => (string)$cu['cui'], 'count' => (int)$cu['cnt']];
     }
 
@@ -4104,6 +4147,11 @@ if ($route === '/api/local/cleanup' && $method === 'POST') {
             : $pdo->prepare('DELETE FROM recipes WHERE source_batch = ? AND owner_id = ?');
         $stmt->execute($u['role'] === 'owner' ? [$targetBatch] : [$targetBatch, (int)$u['id']]);
         $deleted = $stmt->rowCount();
+        try {   // and their lines in the short list
+            $u['role'] === 'owner' ? $pdo->prepare('DELETE FROM recipe_list WHERE source_batch = ?')->execute([$targetBatch])
+                : $pdo->prepare('DELETE FROM recipe_list WHERE source_batch = ? AND owner_id = ?')->execute([$targetBatch, (int)$u['id']]);
+            fcl_counts($pdo);
+        } catch (Throwable $e) { /* not built yet */ }
         $ms = (int)round((microtime(true) - $t0) * 1000);
         api_debug_write_run($pdo, (int)$u['id'], 'cleanup_delete_batch', 'Deleted source batch: ' . $targetBatch, 'completed', $ms, $deleted, $deleted, 0, 0, '', [['level' => 'warn', 'category' => 'cleanup', 'message' => "Deleted {$deleted} rows from source_batch={$targetBatch} in {$ms}ms"]], ['format' => 'cleanup']);
         api_json(['ok' => true, 'action' => 'delete_batch', 'deleted' => $deleted, 'durationMs' => $ms, 'summary' => "Deleted {$deleted} recipe(s) from batch \"{$targetBatch}\" in {$ms}ms."]);

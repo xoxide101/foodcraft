@@ -4,7 +4,9 @@
  *
  *   php foodcraft-speedup-cli.php                 steps 1 + 2: sort columns and the sort / A–Z indexes
  *   php foodcraft-speedup-cli.php --words         step 3 too: the ingredient CRC index (resumable; Ctrl+C and run again)
- *   php foodcraft-speedup-cli.php --worker        the container: steps 1-3, gently, then every 10 minutes new recipes; never ends
+ *   php foodcraft-speedup-cli.php --lists         only the short tables (recipe_list + fc_ref, foodcraft-lists.php): build / catch up
+ *   php foodcraft-speedup-cli.php --worker        the container: the short tables first, then steps 1-3, gently; then every few
+ *                                                 minutes new and changed recipes; never ends
  *   --host=IP       which database server (default: FOODCRAFT_DB_HOST, else foodcraft.config.php's choice)
  *   --config=PATH   another foodcraft.config.php (default: the one next to this file)
  *   --chunk=N       recipes per step for the ingredient index (200-5000, default 2000)
@@ -15,7 +17,8 @@
  */
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 
-$opts = getopt('', ['config:', 'words', 'worker', 'chunk:', 'host:']);
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'foodcraft-lists.php';
+$opts = getopt('', ['config:', 'words', 'worker', 'chunk:', 'host:', 'lists']);
 $cfgPath = $opts['config'] ?? (__DIR__ . DIRECTORY_SEPARATOR . 'foodcraft.config.php');
 $worker = isset($opts['worker']);
 $chunk = max(200, min(5000, (int)($opts['chunk'] ?? 2000)));
@@ -131,6 +134,12 @@ function words_cursor(PDO $pdo): int { return (int)($pdo->query("SELECT cursor_i
 if (!$worker) {
     try { [$pdo, $host, $port] = fc_connect($cfgPath, $opts); } catch (Throwable $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
     say('Connected to ' . $pdo->query('SELECT VERSION()')->fetchColumn() . " at $host:$port");
+    if (isset($opts['lists'])) {   // the short tables only
+        $t0 = microtime(true); $last = 0;
+        $r = fcl_sync($pdo, PHP_INT_MAX, 20000, function ($cur, $max) use (&$last, $t0) { if (microtime(true) - $last > 10) { $last = microtime(true); say(sprintf('   short list: id %d of %d (%.0f%%, %.0f s)', $cur, $max, 100 * $cur / max(1, $max), microtime(true) - $t0)); } });
+        say(sprintf('Short tables ready: %d lines added, %d changed, %d references (%.0f s).', $r['added'], $r['changed'], $pdo->query('SELECT COUNT(*) FROM fc_ref')->fetchColumn(), microtime(true) - $t0));
+        exit(0);
+    }
     sort_steps($pdo, function () {});
     if (!isset($opts['words'])) { say('Done. (Step 3, the ingredient index: run again with --words.)'); exit(0); }
     words_tables($pdo);
@@ -154,10 +163,16 @@ while (true) {
         say('Connected to ' . $pdo->query('SELECT VERSION()')->fetchColumn() . " at $host:$port");
         $state = ['state' => 'sorting', 'step' => 'checking the sort columns and indexes'];
         status_put($host, $state);
+        // the short tables first: they are what the pages read
+        $r = fcl_sync($pdo, PHP_INT_MAX, 10000, function ($cur, $max) use ($host) { status_put($host, ['state' => 'indexing', 'step' => 'the short list (recipe_list)', 'cursor' => $cur, 'maxId' => $max, 'percent' => round(100 * $cur / max(1, $max), 1)]); usleep(200000); });
+        say("short tables: {$r['added']} added, {$r['changed']} changed");
         sort_steps($pdo, function ($what) use ($host) { status_put($host, ['state' => 'sorting', 'step' => $what]); });
         words_tables($pdo);
         $idle = 0;
         while (true) {
+            $r = fcl_sync($pdo, 200000, 10000);   // new and changed recipes into the short tables
+            if ($r['added'] || $r['changed']) say("short tables: {$r['added']} added, {$r['changed']} changed");
+            if (mt_rand(1, 36) === 1) { $g = fcl_prune($pdo); if ($g) say("short tables: $g deleted recipes taken out"); }   // about every 3 hours
             $maxId = (int)$pdo->query('SELECT MAX(id) FROM recipes')->fetchColumn();
             $cursor = words_cursor($pdo);
             $t0 = microtime(true); $done = 0;
@@ -172,9 +187,9 @@ while (true) {
                 usleep(300000);   // a short breath between steps, so the web pages always get their turn
             }
             if ($done) say('3. Ingredient index up to date (' . $pdo->query('SELECT COUNT(*) FROM recipe_word_df')->fetchColumn() . ' different words).');
-            status_put($host, ['state' => 'idle', 'step' => 'everything built; new recipes are added every 10 minutes', 'cursor' => $cursor, 'maxId' => $maxId, 'percent' => 100]);
+            status_put($host, ['state' => 'idle', 'step' => 'everything built; new and changed recipes are added every 5 minutes', 'cursor' => $cursor, 'maxId' => $maxId, 'percent' => 100]);
             if (!has_index($pdo, 'idx_recipes_title_key')) break;   // someone dropped an index: back to steps 1-2
-            sleep(600);
+            sleep(300);
         }
     } catch (Throwable $e) {
         say('waiting for the database: ' . $e->getMessage());
