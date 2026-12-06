@@ -780,6 +780,14 @@ function api_hydrate_recipes(PDO $pdo, array $rows, ?array $currentUser): array 
             'updatedAt' => (string)($row['updated_at'] ?? ''),
         ];
     }
+    // titles FoodCraft made up because the source had none (fc_title_auto): the card's record line marks them
+    try {
+        $ta = $pdo->prepare("SELECT recipe_id, made_from FROM fc_title_auto WHERE recipe_id IN ($placeholders)");
+        $ta->execute($ids); $auto = [];
+        foreach ($ta->fetchAll() as $t) $auto[(int)$t['recipe_id']] = (string)$t['made_from'];
+        if ($auto) foreach ($out as &$o) if (isset($auto[(int)$o['id']])) $o['titleMadeFrom'] = $auto[(int)$o['id']];
+        unset($o);
+    } catch (Throwable $e) { /* no fc_title_auto table on this server yet */ }
     return $out;
 }
 

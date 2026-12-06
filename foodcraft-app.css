@@ -439,3 +439,4 @@ body {
 .fci-rec-ok { background: rgba(60,170,90,.35) !important; opacity: 1; }
 .fci-rec-bad { background: #c0392b; color: #fff; border-radius: 4px; padding: 1px 6px; font-weight: 700; }
 .fci-rec-big { margin-top: 8px; font-size: 12px; justify-content: center; }
+.fci-rec-auto { background: #d68910; color: #fff; border-radius: 4px; padding: 1px 6px; font-weight: 700; cursor: help; }

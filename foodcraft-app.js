@@ -2244,6 +2244,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
     };
     return el('div', { className: 'fci-rec' + (big ? ' fci-rec-big' : '') }, [
       !String(r.title || '').trim() ? el('span', { className: 'fci-rec-bad', title: 'This recipe has no title in the database', text: 'no title' }) : null,
+      r.titleMadeFrom ? el('span', { className: 'fci-rec-auto', title: 'Made-up title: the source had none, so FoodCraft named it from its main ingredients (' + r.titleMadeFrom + '). Rename it by hand any time.', text: 'made-up title' }) : null,
       item('ID', r.id, 'Record ID (the row in the recipes table)'),
       item('UID', r.recipeUid, 'Recipe UID: stays the same when the recipe is copied between servers'),
       item('CHK', r.checksum, 'Checksum: the start of the content hash, changes when anything in the recipe changes'),

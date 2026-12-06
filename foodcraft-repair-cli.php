@@ -61,6 +61,30 @@ function rp_title(string $t): string {
 }
 const RP_TITLE_RX = '#|\bno\.? ?[0-9]|number [0-9]|[-=_*~+.]{3,}|[a-z]\'[A-Z]|[^ (\[]\(|\)[A-Za-z0-9]|  |^ | $';   // a first sieve in MariaDB; rp_title decides
 
+// a title from the main ingredients, for a recipe whose source title was only spacers (34 RecipeNLG rows, 2026-12-06)
+const RP_STAPLES = ['salt', 'pepper', 'black pepper', 'water', 'flour', 'all-purpose flour', 'oil', 'vegetable oil', 'cooking oil', 'olive oil',
+    'butter', 'margarine', 'sugar', 'egg', 'eggs', 'baking soda', 'baking powder', 'vanilla', 'vanilla extract', 'cooking spray', 'salt and pepper', 'milk', 'shortening', 'ice'];
+function rp_title_from_ner(array $ner): string {
+    $seen = [];
+    foreach ($ner as $n) { $n = mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string)$n))); if ($n !== '' && !in_array($n, $seen, true)) $seen[] = $n; }
+    $main = array_values(array_filter($seen, fn ($n) => !in_array($n, RP_STAPLES, true))) ?: $seen;
+    $pick = array_slice($main, 0, 3);
+    if (!$pick) return 'Untitled Recipe';
+    $t = count($pick) === 1 ? $pick[0] : implode(', ', array_slice($pick, 0, -1)) . ' and ' . end($pick);
+    $small = ['and', 'or', 'with', 'of', 'in', 'a', 'the'];
+    return implode(' ', array_map(fn ($w, $i) => $i && in_array($w, $small, true) ? $w : mb_strtoupper(mb_substr($w, 0, 1)) . mb_substr($w, 1), $ws = explode(' ', $t), array_keys($ws)));
+}
+// made-up titles are listed in fc_title_auto (recipe id + what it was made from) so the card can say so
+function rp_mark_made_title(PDO $pdo, int $id, string $from): void {
+    static $ready = false;
+    if (!$ready) {
+        $type = $pdo->query("SELECT COLUMN_TYPE FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'recipes' AND column_name = 'id'")->fetchColumn();
+        $pdo->exec("CREATE TABLE IF NOT EXISTS fc_title_auto (recipe_id $type NOT NULL PRIMARY KEY, made_from VARCHAR(255) NOT NULL, made_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $ready = true;
+    }
+    $pdo->prepare('INSERT INTO fc_title_auto (recipe_id, made_from) VALUES (?, ?) ON DUPLICATE KEY UPDATE made_from = VALUES(made_from)')->execute([$id, $from]);
+}
+
 // ------------------------------------------------------------------------------------------------ the importer's own rules
 function rp_list($raw): array {   // = cli_parse_list in foodcraft-cli-import.php
     $s = trim((string)$raw); if ($s === '') return [];
@@ -146,6 +170,11 @@ function rp_shift(PDO $pdo, string $csvPath, bool $dry, int $limit, callable $st
                           : (rp_norm(mb_substr($title, 0, 250)) === rp_norm((string)$b['ingredients_text']));
             if (!$ok || $title === '') { $miss++; if ($miss <= 20) say("  skip #{$b['id']}: CSV row {$want} is \"" . mb_substr($title, 0, 60) . '", the recipe has "' . mb_substr((string)$b['ingredients_text'], 0, 60) . '"'); continue; }
             $clean = rp_title($title);
+            $madeFrom = null;
+            if ($clean === '') {   // the source title was only spacers ("---------"): name it from its main ingredients
+                $ner = json_decode((string)($row[$col['ner']] ?? '[]'), true) ?: [];
+                $clean = rp_title_from_ner($ner); $madeFrom = mb_substr(implode(', ', array_slice($ner, 0, 8)), 0, 255);
+            }
             $ings = rp_list($row[$col['ingredients']]); $steps = rp_list($row[$col['directions']]);
             $ingText = implode(' ', $ings);
             [$cat, $sub] = rp_category($clean, $ingText); $tags = rp_lifestyles($ingText);
@@ -156,6 +185,7 @@ function rp_shift(PDO $pdo, string $csvPath, bool $dry, int $limit, callable $st
                 $upd->execute([$clean, json_encode(array_map(fn ($l) => ['amount' => '', 'item' => $l], $ings), JSON_UNESCAPED_UNICODE), $ingText,
                     json_encode($steps, JSON_UNESCAPED_UNICODE), json_encode($tags, JSON_UNESCAPED_UNICODE), implode(', ', $tags), $cat, $sub,
                     hash('sha256', strtolower($clean)), hash('sha256', strtolower($ingText)), $cHash, substr($cHash, 0, 12), 'rcp_' . substr($cHash, 0, 16), $b['id'], $b['title']]);
+                if ($madeFrom !== null) rp_mark_made_title($pdo, (int)$b['id'], $madeFrom);
             }
             $done++;
             if ($limit && $done >= $limit) break 2;
