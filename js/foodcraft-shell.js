@@ -67,6 +67,8 @@
     footer.statusbar.fc-status .ok{color:var(--fc-accent-text,#1b654c)}
     footer.statusbar.fc-status .fc-zoom{display:inline-flex;align-items:center;gap:4px}
     footer.statusbar.fc-status .fc-zoom input{width:76px;accent-color:var(--fc-accent,#1f6f54);cursor:pointer}
+    .ctb-mega{gap:16px!important;grid-auto-columns:minmax(220px,max-content)!important}
+    .ctb-mega>div{min-width:220px}
     @media print{#fc-top,footer.statusbar.fc-status{display:none!important}}`;
   document.head.append(css);
 
@@ -176,11 +178,11 @@
           { label: 'Import recipes…', disabled: () => !isOwner(), run: () => go('storage', 'import') },
           '-',
           { heading: 'Scan & Intake' },
-          { label: 'Continuous Pantry Scanner (USB / Phone)', key: 'Alt+S', run: () => window.open('./scan.html', '_blank') },
-          { label: 'Snap Photo / Barcode / Receipt…', key: 'Alt+I', run: () => window.FoodCraftScanner && FoodCraftScanner.openScanner('photo') },
+          { label: 'Continuous Scanner…', key: 'Alt+S', run: () => window.open('./scan.html', '_blank') },
+          { label: 'Snap Photo / Receipt…', key: 'Alt+I', run: () => window.FoodCraftScanner && FoodCraftScanner.openScanner('photo') },
           '-',
           { heading: 'Share & Print' },
-          { label: 'Share 3×5 Card + QR Code…', run: () => window.FoodCraftPro && FoodCraftPro.openShareCard(S().selectedRecipe) },
+          { label: 'Share 3×5 Card + QR…', run: () => window.FoodCraftPro && FoodCraftPro.openShareCard(S().selectedRecipe) },
           { label: 'Family Cookbook PDF…', run: () => window.FoodCraftPrimary && FoodCraftPrimary.openCookbookMaker() },
           { label: 'Print current view', key: 'Ctrl+P', run: () => window.print() },
           '-',
@@ -190,16 +192,16 @@
         ]],
         ['Kitchen', [
           { label: 'What can I make?', key: 'Alt+W', run: () => { if (A()) A().state.ideasClassic = false; go('ideas'); } },
-          { label: 'Cook Mode (Hands-Free)', key: 'Alt+C', run: () => window.FoodCraftCook && FoodCraftCook.openCookMode(S().selectedRecipe) },
-          { label: 'Smart Recipe Modifier…', key: 'Alt+M', run: () => window.FoodCraftModifier && FoodCraftModifier.openModifier(S().selectedRecipe) },
+          { label: 'Cook Mode', key: 'Alt+C', run: () => window.FoodCraftCook && FoodCraftCook.openCookMode(S().selectedRecipe) },
+          { label: 'Smart Modifier…', key: 'Alt+M', run: () => window.FoodCraftModifier && FoodCraftModifier.openModifier(S().selectedRecipe) },
           { label: 'Weekly Meal Plan…', key: 'Alt+L', run: () => window.FoodCraftCook && FoodCraftCook.openMealPlan() },
           '-',
           { label: 'Smart Shopping List…', key: 'Alt+B', run: () => window.FoodCraftPro ? FoodCraftPro.openSmartShopping() : (window.FoodCraftPantry && FoodCraftPantry.showShopping()) },
-          { label: 'Use It Up (Fridge Expiry)…', key: 'Alt+E', run: () => window.FoodCraftPrimary && FoodCraftPrimary.openFridgeTracker() },
-          { label: 'USDA / FDA Nutrition Database…', run: () => window.FoodCraftNutrition && FoodCraftNutrition.openUsdaManager() },
+          { label: 'Fridge Expiry…', key: 'Alt+E', run: () => window.FoodCraftPrimary && FoodCraftPrimary.openFridgeTracker() },
+          { label: 'USDA / FDA Nutrition…', run: () => window.FoodCraftNutrition && FoodCraftNutrition.openUsdaManager() },
           '-',
           { label: 'My Diet Preferences…', run: () => window.FoodCraftDiet && FoodCraftDiet.open(S().selectedRecipe || (S().recipes || [])[0]) },
-          { label: 'Household Allergies & Dislikes…', run: () => window.FoodCraftPro && FoodCraftPro.openAllergyProfile() },
+          { label: 'Allergies & Dislikes…', run: () => window.FoodCraftPro && FoodCraftPro.openAllergyProfile() },
         ]],
         ['View', [
           { label: 'Cards', checked: () => S().activeTab === 'explorer' && S().viewMode === 'cards', run: () => view('cards') },
@@ -213,8 +215,8 @@
       ],
       quick: [
         { icon: 'search', title: 'Search recipes', key: 'Ctrl+F', run: findBox },
-        { icon: 'bolt', title: 'Continuous Pantry Scanner (USB / Phone)', key: 'Alt+S', run: () => window.open('./scan.html', '_blank') },
-        { icon: 'bulb', title: 'What can I make?', key: 'Alt+W', run: () => { if (A()) A().state.ideasClassic = false; go('ideas'); } },
+        { icon: I.bolt, title: 'Continuous Pantry Scanner (USB / Phone)', key: 'Alt+S', run: () => window.open('./scan.html', '_blank') },
+        { icon: I.bulb, title: 'What can I make?', key: 'Alt+W', run: () => { if (A()) A().state.ideasClassic = false; go('ideas'); } },
         { icon: 'checklist', title: 'Smart Shopping List', key: 'Alt+B', run: () => window.FoodCraftPro ? FoodCraftPro.openSmartShopping() : (window.FoodCraftPantry && FoodCraftPantry.showShopping()) },
       ],
       getTitle: () => PAGES[S().activeTab] || 'FoodCraft',
