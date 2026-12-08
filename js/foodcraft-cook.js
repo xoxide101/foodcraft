@@ -176,6 +176,7 @@
 
     let stepIdx = 0;
     let scale = 1;
+    let unitSystem = (function () { try { return localStorage.getItem('foodcraft-units') || 'us'; } catch { return 'us'; } })();
     const checkedIngs = new Set();
     const activeIntervals = [];
 
@@ -218,6 +219,17 @@
         sb.onclick = () => { scale = s; draw(); };
         scaleBar.append(sb);
       });
+      if (window.FoodCraftPro) {
+        const uBtn = mk('button', 'fcc-scale-btn' + (unitSystem === 'metric' ? ' active' : ''), unitSystem === 'metric' ? 'Metric (g/°C)' : 'US (cup/°F)');
+        uBtn.type = 'button';
+        uBtn.title = 'Switch between US and Metric units';
+        uBtn.onclick = () => {
+          unitSystem = unitSystem === 'metric' ? 'us' : 'metric';
+          try { localStorage.setItem('foodcraft-units', unitSystem); } catch {}
+          draw();
+        };
+        scaleBar.append(uBtn);
+      }
       scaleBar.append(btn('✕ Exit', '', cleanup));
       head.append(titleWrap, scaleBar);
 
@@ -228,7 +240,8 @@
       ingBox.append(mk('strong', null, `Ingredients (${ings.length})`));
       const ul = mk('ul', 'fcc-ing-list');
       ings.forEach((raw, idx) => {
-        const scaled = scaleIngredient(raw, scale);
+        let scaled = scaleIngredient(raw, scale);
+        if (window.FoodCraftPro && unitSystem === 'metric') scaled = window.FoodCraftPro.convertUnits(scaled, 'metric');
         const li = mk('li', checkedIngs.has(idx) ? 'done' : '');
         const cb = mk('input');
         cb.type = 'checkbox';
@@ -258,9 +271,12 @@
 
       // Right: Step-by-Step + Auto-Detected Timers
       const stepCard = mk('div', 'fcc-step-card');
+      const stepText = window.FoodCraftPro && unitSystem === 'metric'
+        ? window.FoodCraftPro.convertUnits(steps[stepIdx], 'metric')
+        : steps[stepIdx];
       stepCard.append(
         mk('div', 'fcc-step-num', `Step ${stepIdx + 1} of ${steps.length}`),
-        mk('p', 'fcc-step-text', steps[stepIdx]),
+        mk('p', 'fcc-step-text', stepText),
       );
 
       const timers = extractTimers(steps[stepIdx]);

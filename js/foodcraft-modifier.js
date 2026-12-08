@@ -208,6 +208,13 @@
   function isProteinAllowed(src, { dairyFree, vegan }) {
     if (dairyFree && src.dairy) return false;
     if (vegan && !src.vegan) return false;
+    if (window.FoodCraftPro && window.FoodCraftPro.loadAllergies) {
+      const alg = window.FoodCraftPro.loadAllergies().allergens || [];
+      if (alg.includes('dairy') && src.dairy) return false;
+      if ((alg.includes('peanuts') || alg.includes('treenuts')) && src.id === 'nutbutter') return false;
+      if (alg.includes('soy') && src.id === 'soy') return false;
+      if (alg.includes('eggs') && src.id === 'eggwhite') return false;
+    }
     return true;
   }
 
