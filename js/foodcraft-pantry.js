@@ -70,6 +70,55 @@
     drawChips();
   }
 
+  const STAPLES = new Set(['salt', 'pepper', 'black pepper', 'sea salt', 'water', 'oil', 'olive oil', 'vegetable oil', 'cooking spray', 'ice']);
+
+  function ingText(raw) {
+    if (raw == null) return '';
+    if (typeof raw === 'string') return raw.trim();
+    if (typeof raw === 'object') {
+      if (raw.raw || raw.text || raw.line) return String(raw.raw || raw.text || raw.line).trim();
+      const parts = [raw.amount ?? raw.quantity ?? raw.qty, raw.unit, raw.item ?? raw.name ?? raw.ingredient, raw.notes ?? raw.note]
+        .map((x) => (x == null ? '' : String(x).trim()))
+        .filter(Boolean);
+      return parts.join(' ');
+    }
+    return String(raw).trim();
+  }
+
+  function scoreLocally(recipes, pantryItems, maxMinutes) {
+    const haveSet = pantryItems.map((s) => s.toLowerCase().trim()).filter(Boolean);
+    const seen = new Set();
+    const out = [];
+    for (const r of recipes || []) {
+      const dedupKey = r.checksum || String(r.title || '').toLowerCase().trim();
+      if (dedupKey && seen.has(dedupKey)) continue;
+      if (dedupKey) seen.add(dedupKey);
+      const totalMin = (Number(r.prepMinutes) || 0) + (Number(r.cookMinutes) || 0);
+      if (maxMinutes > 0 && totalMin > 0 && totalMin > maxMinutes) continue;
+
+      const ings = Array.isArray(r.ingredients) ? r.ingredients : [];
+      if (!ings.length) continue;
+      let have = 0;
+      let need = 0;
+      const missing = [];
+      for (const raw of ings) {
+        const line = ingText(raw);
+        if (!line) continue;
+        const low = line.toLowerCase();
+        if ([...STAPLES].some((st) => low === st || low.endsWith(' ' + st))) continue;
+        need += 1;
+        const matched = haveSet.some((item) => low.includes(item) || item.includes(low));
+        if (matched) have += 1;
+        else missing.push(line);
+      }
+      if (have > 0) {
+        out.push(Object.assign({}, r, { pantry: { have, need: Math.max(1, need), missing } }));
+      }
+    }
+    out.sort((a, b) => a.pantry.missing.length - b.pantry.missing.length || b.pantry.have - a.pantry.have);
+    return out;
+  }
+
   async function find() {
     if (busy || !A()) return;
     if (!pantry.get().length) { A().showToast('Add a few things from your pantry first.'); return; }
@@ -80,7 +129,23 @@
       last = r.recipes || [];
       drawResults(Math.round(performance.now() - t0), r.note);
     } catch (e) {
-      info.textContent = /index/i.test(e.message) ? 'The ingredient index isn’t built yet. The owner can build it under Manage › Speed up.' : 'Couldn’t search: ' + e.message;
+      // Graceful browser-local fallback when the 2.2M CRC index isn't built yet
+      try {
+        let pool = Array.isArray(A().state && A().state.recipes) ? [...A().state.recipes] : [];
+        if (pool.length < 40) {
+          const q = pantry.get().slice(0, 3).join(' ');
+          const resp = await A().api('/api/recipes?limit=100&search=' + encodeURIComponent(q)).catch(() => null);
+          if (resp && Array.isArray(resp.recipes)) pool = pool.concat(resp.recipes);
+        }
+        last = scoreLocally(pool, pantry.get(), maxMin);
+        const ms = Math.round(performance.now() - t0);
+        const note = last.length
+          ? `${last.length} recipe${last.length === 1 ? '' : 's'} matched locally (${(ms / 1000).toFixed(1)} s) · Tip: owner can build the CRC index under Manage › Speed up to match all 2.2M recipes.`
+          : 'No accessible recipes matched those ingredients yet. Try adding common items (salmon, turkey, lentils, garlic) or build the CRC index under Manage › Speed up.';
+        drawResults(ms, note);
+      } catch (fallbackErr) {
+        info.textContent = 'Couldn’t search: ' + e.message;
+      }
     } finally { busy = false; }
   }
 
@@ -107,6 +172,7 @@
       if (p.missing.length) { const m = mk('div', 'fcp-miss'); m.append(mk('b', null, 'Missing: ')); m.append(document.createTextNode(p.missing.slice(0, 5).join(' · ') + (p.missing.length > 5 ? ' …' : ''))); card.append(m); }
       const acts = mk('div', 'fcp-acts');
       acts.append(btn('Open', 'fca-btn-sm', () => { A().state.selectedRecipe = r; A().render(); }));
+      if (window.FoodCraftCook) acts.append(btn('🍳 Cook', 'fca-btn-sm', () => window.FoodCraftCook.openCookMode(r)));
       if (D) acts.append(btn('⇄ Make it fit', 'fca-btn-sm', () => D.open(r)));
       if (p.missing.length) acts.append(btn('+ Shopping list', 'fca-btn-sm', () => {
         shopping.set([...new Set([...shopping.get(), ...p.missing])]);

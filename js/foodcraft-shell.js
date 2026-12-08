@@ -65,6 +65,8 @@
     footer.statusbar.fc-status button{font:inherit;color:inherit;background:none;border:0;padding:1px 6px;border-radius:4px;cursor:pointer}
     footer.statusbar.fc-status button:hover{background:var(--fc-hover,#e8e2d5)}
     footer.statusbar.fc-status .ok{color:var(--fc-accent-text,#1b654c)}
+    footer.statusbar.fc-status .fc-zoom{display:inline-flex;align-items:center;gap:4px}
+    footer.statusbar.fc-status .fc-zoom input{width:76px;accent-color:var(--fc-accent,#1f6f54);cursor:pointer}
     @media print{#fc-top,footer.statusbar.fc-status{display:none!important}}`;
   document.head.append(css);
 
@@ -97,6 +99,24 @@
     }
     const turbo = s.turboStatus ? Number(s.turboStatus.droppedIndexCount || 0) : 0;
     if (turbo > 0 || (s.turboStatus && s.turboStatus.leftoverNote)) { const t = mk('button', null, turbo > 0 ? '⚡ Turbo on: ' + turbo + ' indexes set aside' : '⚡ Turbo note left over'); t.title = 'Open the Turbo switch'; t.onclick = owner(() => go('storage', 'turbo')); status.append(t); }
+    // Shared Craft Zoom Slider (75% - 140%)
+    const zWrap = mk('span', 'fc-zoom');
+    const savedZ = Math.max(75, Math.min(140, Number(localStorage.getItem('foodcraft.zoom') || 100) || 100));
+    const applyZ = (v) => {
+      const pct = Math.max(75, Math.min(140, Math.round(Number(v) || 100)));
+      const rootEl = document.getElementById('root');
+      if (rootEl) rootEl.style.zoom = pct === 100 ? '' : pct + '%';
+      try { localStorage.setItem('foodcraft.zoom', String(pct)); } catch {}
+      zSlider.value = String(pct);
+      zPct.textContent = pct + '%';
+    };
+    const zOut = mk('button', null, '−'); zOut.type = 'button'; zOut.title = 'Zoom out'; zOut.onclick = () => applyZ(Number(zSlider.value) - 10);
+    const zSlider = mk('input'); zSlider.type = 'range'; zSlider.min = '75'; zSlider.max = '140'; zSlider.step = '5'; zSlider.value = String(savedZ); zSlider.setAttribute('aria-label', 'Zoom'); zSlider.oninput = (e) => applyZ(e.target.value);
+    const zIn = mk('button', null, '+'); zIn.type = 'button'; zIn.title = 'Zoom in'; zIn.onclick = () => applyZ(Number(zSlider.value) + 10);
+    const zPct = mk('button', null, savedZ + '%'); zPct.type = 'button'; zPct.title = 'Reset zoom to 100%'; zPct.onclick = () => applyZ(100);
+    zWrap.append(zOut, zSlider, zIn, zPct);
+    status.append(zWrap);
+    if (savedZ !== 100) { const rootEl = document.getElementById('root'); if (rootEl) rootEl.style.zoom = savedZ + '%'; }
   }
 
   function build() {
@@ -111,18 +131,22 @@
         ['Recipes', [Bt('All recipes', I.book, () => go('explorer'), { big: true, title: 'Browse and search every recipe you can see' }),
                      Bt('New recipe', I.plus, () => A() && A().addRecipe(), { big: true, title: 'Write your own recipe', disabled: () => !S().user })]],
         ['Find', [Bt('Search', I.search, findBox, { big: true, key: 'Ctrl+F', title: 'Search titles, ingredients and tags' })]],
-        ['View', [{ col: [
-          Bt('Cards', I.cards, () => view('cards'), { pressed: () => S().activeTab === 'explorer' && S().viewMode === 'cards' }),
-          Bt('Preview', I.split, () => view('preview'), { pressed: () => S().activeTab === 'explorer' && S().viewMode === 'preview' }),
-          Bt('List', I.list, () => view('list'), { pressed: () => S().activeTab === 'explorer' && S().viewMode === 'list' }) ] }]],
+        ['View', [
+          Bt('Cards', I.cards, () => view('cards'), { big: true, pressed: () => S().activeTab === 'explorer' && S().viewMode === 'cards' }),
+          Bt('Preview', I.split, () => view('preview'), { big: true, pressed: () => S().activeTab === 'explorer' && S().viewMode === 'preview' }),
+          Bt('List', I.list, () => view('list'), { big: true, pressed: () => S().activeTab === 'explorer' && S().viewMode === 'list' }) ]],
         ['Keep', [Bt('Collections', I.folder, () => go('collections'), { big: true, title: 'Your cookbooks and lists, and who may see them' })]],
       ] },
       { id: 'cook', label: 'Cook', hue: '#c2410c', groups: [
+        ['Kitchen', [Bt('Cook mode', I.sparkle, () => window.FoodCraftCook && FoodCraftCook.openCookMode(S().selectedRecipe), { big: true, title: 'Step-by-step Cook Mode with live servings scaler and auto-detected timers' }),
+                     Bt('Meal plan', I.shelf, () => window.FoodCraftCook && FoodCraftCook.openMealPlan(), { big: true, title: 'Plan Mon–Sun meals and build a combined shopping list' }),
+                     Bt('Nutrition / FDA', I.chart, () => window.FoodCraftNutrition && FoodCraftNutrition.openUsdaManager(), { big: true, title: 'Browse local USDA/FDA nutrition database or import USDA CSV/JSON' })]],
         ['Ideas', [Bt('What can I make?', I.bulb, () => { if (A()) A().state.ideasClassic = false; go('ideas'); }, { big: true, title: 'Recipes from what you have, sorted by how little is missing' }),
                    Bt('Shopping list', I.checklist, () => window.FoodCraftPantry && FoodCraftPantry.showShopping(), { big: true, title: 'What you still need to buy' })]],
         ['Diet', [Bt('Make it fit', I.leaf, () => window.FoodCraftDiet && FoodCraftDiet.open(S().selectedRecipe), { big: true, title: 'Make the open recipe vegan, vegetarian, gluten-free… (rules in the browser, no AI needed)' }),
                   Bt('My diet', I.person, () => window.FoodCraftDiet && FoodCraftDiet.open(S().selectedRecipe || (S().recipes || [])[0]), { big: true, title: 'Choose how you eat: every recipe card then shows if it fits' })]],
-        ['Change', [Bt('Change a recipe', I.sparkle, () => go('remix'), { big: true, title: 'Adapt a recipe with the AI, or mix two recipes' })]],
+        ['Change', [Bt('Smart modify', I.sparkle, () => window.FoodCraftModifier && FoodCraftModifier.openModifier(S().selectedRecipe), { big: true, title: 'Intelligently modify any recipe: Add Protein, Make Dairy-Free, Gluten-Free, Low-Carb, Low-Sodium, Vegan… with live FDA nutrition diff' }),
+                    Bt('Change a recipe', I.sparkle, () => go('remix'), { big: true, title: 'Adapt a recipe with the AI, or mix two recipes' })]],
       ] },
       { id: 'manage', label: 'Manage', hue: '#6d28d9', groups: [
         ['Sort', [Bt('Categories & tags', I.tag, owner(() => go('taxonomy')), { big: true })]],

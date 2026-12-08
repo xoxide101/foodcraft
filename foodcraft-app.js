@@ -440,7 +440,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
     letterCounts: {},
     viewMode: 'cards',
     cardStyle: (function () { try { return localStorage.getItem('foodcraft.cardStyle') || 'classic'; } catch (e) { return 'classic'; } })(),   // classic | simple | plain
-    recordInfo: (function () { try { return localStorage.getItem('foodcraft.recordInfo') !== '0'; } catch (e) { return true; } })(),   // the debug strip under each card
+    recordInfo: (function () { try { return localStorage.getItem('foodcraft.recordInfo') === '1'; } catch (e) { return false; } })(),   // the debug strip under each card
     cardHand: (function () { try { return localStorage.getItem('foodcraft.cardHand') || 'mixed'; } catch (e) { return 'mixed'; } })(),       // typed | mixed | hand
     showFilters: false,
     filters: {
@@ -2059,8 +2059,8 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
       mark: { kind: 'band', size: 7 },
       front: [
         { row: [{ f: 'title' }, { f: 'time' }], under: 'accent' },
-        { f: 'ingredients', cols: 2, grow: true, ruled: true, max: 9 },
-        { f: 'diets' },
+        { f: 'ingredients', cols: 2, grow: true, ruled: true, max: 8 },
+        { row: [{ f: 'diets' }, { f: 'facts' }] },
         { row: [{ f: 'category' }, { f: 'actions' }] },
       ],
       back: [
@@ -2077,7 +2077,7 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
         { f: 'meta', align: 'center', italic: true },
         { f: 'text', text: 'INGREDIENTS', align: 'center', caps: true, size: 9.5 },
         { f: 'ingredients', cols: 2, grow: true, itemLines: true, max: 8 },
-        { f: 'diets' },
+        { row: [{ f: 'diets' }, { f: 'facts' }] },
         { row: [{ f: 'owner' }, { f: 'actions' }], italic: true },
       ],
       back: [
@@ -2105,8 +2105,8 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
       { amount: '1 c', item: 'chopped walnuts' }, { amount: '8 oz', item: 'cream cheese' }, { amount: '½ c', item: 'butter' }],
     instructions: ['Heat the oven to 350°F and grease two 9-inch pans.', 'Beat the eggs, sugar and oil; stir in the flour, soda, salt and cinnamon.',
       'Fold in the carrots and walnuts and pour into the pans.', 'Bake 40–45 minutes; cool before frosting.', 'Beat the cream cheese and butter, then frost the cake.'] };
-  const FIELD_NAMES = { title: 'Title', time: 'Time · servings', meta: 'Prep · cook · serves', text: 'Your own words', ingredients: 'Ingredients',
-    steps: 'Directions', diets: 'Diet letters', category: 'Category', owner: 'From the kitchen of', stepcount: 'Step count', actions: 'Buttons (Remix, Flip)' };
+  const FIELD_NAMES = { title: 'Title', time: 'Time · servings · kcal/P', meta: 'Prep · cook · serves', text: 'Your own words', ingredients: 'Ingredients',
+    steps: 'Directions', diets: 'Diet letters', facts: 'Nutrition facts strip', category: 'Category', owner: 'From the kitchen of', stepcount: 'Step count', actions: 'Buttons (Remix, Flip)' };
   const clone = (o) => JSON.parse(JSON.stringify(o));
   function tplEdit() {
     if (!state.tplEdit) state.tplEdit = { t: clone(cardTemplate(state.cardStyle === 'plain' ? 'classic' : state.cardStyle)), side: 'front', sel: 'front:0', msg: '', sample: 'sample' };
@@ -2286,12 +2286,33 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
     const field = (b, side) => {
       switch (b.f) {
         case 'title': return el('h3', { className: 'fci-title' + (b.quiet ? ' fci-quiet' : ''), title: r.title, text: r.title });
-        case 'time': return el('span', { className: 'fci-time', title: timeTip(r) + ' · serves ' + (r.servings || 4), text: ((r.prepMinutes || 0) + (r.cookMinutes || 0)) + 'm · ' + (r.servings || 4) + ' srv' });
+        case 'time': {
+          const nut = window.FoodCraftNutrition ? window.FoodCraftNutrition.cardSummary(r) : null;
+          const base = ((r.prepMinutes || 0) + (r.cookMinutes || 0)) + 'm · ' + (r.servings || 4) + ' srv';
+          return el('span', {
+            className: 'fci-time',
+            title: timeTip(r) + ' · serves ' + (r.servings || 4) + (nut ? ' · ' + nut.topTag + ' · ' + nut.factsLine : ''),
+            text: nut ? base + ' · ' + nut.topTag : base,
+          });
+        }
+        case 'facts': {
+          const nut = window.FoodCraftNutrition ? window.FoodCraftNutrition.cardSummary(r) : null;
+          if (!nut) return null;
+          return el('div', { className: 'fci-facts', title: 'Per serving (USDA / FDA estimate): ' + nut.factsLine, text: nut.factsLine });
+        }
         case 'meta': return el('div', { className: 'fci-meta', title: timeTip(r) + ' · serves ' + (r.servings || 4), text: 'prep ' + (r.prepMinutes || 0) + 'm · cook ' + (r.cookMinutes || 0) + 'm · serves ' + (r.servings || 4) });
         case 'text': return el('span', { className: 'fci-text', text: b.text || '' });
         case 'ingredients': return listOf(ings, b, 'ings');
         case 'steps': return steps.length ? listOf(steps, b, 'steps') : el('div', { className: 'fci-more', text: 'No directions written on this card.' });
-        case 'diets': return window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null;
+        case 'diets': {
+          const letters = window.FoodCraftDiet ? window.FoodCraftDiet.letters(r) : null;
+          const nut = window.FoodCraftNutrition ? window.FoodCraftNutrition.cardSummary(r) : null;
+          if (!letters && !(nut && nut.mealHint)) return null;
+          return el('div', { className: 'fci-diets-stack' }, [
+            letters,
+            nut && nut.mealHint ? el('div', { className: 'fci-facts-hint', text: nut.mealHint }) : null,
+          ]);
+        }
         case 'category': return el('span', { className: 'fci-small' }, [[r.category, r.subcategory].filter(Boolean).join(' · ') + ' · ', visEl()]);
         case 'owner': return el('span', { className: 'fci-small' }, ['from the kitchen of: @' + (r.ownerUsername || 'owner') + ' ', visEl()]);
         case 'stepcount': return el('span', { className: 'fci-small', text: steps.length + ' step' + (steps.length === 1 ? '' : 's') + (big ? '' : ' · click the card to see it big') });
@@ -2299,6 +2320,9 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
           window.FoodCraftDiet ? window.FoodCraftDiet.badge(r) : null,
           el('button', { type: 'button', className: 'fci-remix', text: '✨ Remix', title: 'Make your own version of this recipe',
             onClick: (e) => { e.stopPropagation(); state.remixSourceId = String(r.id); state.activeTab = 'remix'; render(); } }),
+          el('button', { type: 'button', className: 'fci-remix', text: '✎', title: 'Open full recipe page to edit, add or remove ingredients & steps',
+            'aria-label': 'Open full recipe and edit',
+            onClick: (e) => { e.stopPropagation(); state.bigCard = null; state.selectedRecipe = r; render(); } }),
           flipBtn(true),
         ]);
         default: return null;

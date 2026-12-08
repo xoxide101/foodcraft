@@ -37,7 +37,14 @@
   </head>
   <body class="bg-canvas text-ink antialiased selection:bg-accent/20 selection:text-accent-text">
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script>
+      if (location.port === '3000' || location.port === '5173') {
+        var s = document.createElement('script');
+        s.type = 'module';
+        s.src = '/src/main.tsx';
+        document.body.appendChild(s);
+      }
+    </script>
 
     <!--
       Direct-Folder (file://) & Static Web Server (Apache/Nginx/QNAP Web) Zero-Blank-Screen Fallback.
@@ -1631,8 +1638,11 @@
 <script src="js/craft-words.js?v=20261204b"></script>
 <script src="js/craft-titlebar.js?v=20261204b"></script>
 <script src="js/foodcraft-diet.js?v=20261206e"></script>
-<script src="js/foodcraft-pantry.js?v=20261204e"></script>
+<script src="js/foodcraft-pantry.js?v=20261207b"></script>
+<script src="js/foodcraft-nutrition.js?v=20261208f"></script>
+<script src="js/foodcraft-modifier.js?v=20261208b"></script>
+<script src="js/foodcraft-cook.js?v=20261208b"></script>
 <script src="js/craft-db-status.js?v=20261206a"></script>
-<script src="js/foodcraft-shell.js?v=20261206a"></script>
+<script src="js/foodcraft-shell.js?v=20261208a"></script>
 </body>
 </html>
