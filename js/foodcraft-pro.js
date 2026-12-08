@@ -321,33 +321,46 @@
       ctx.fillText('• ' + line.slice(0, 44), ix, iy);
     });
 
-    // Bottom 50/50 split strip
-    const splitY = frontY + cardH - 96;
+    // Bottom 50/50 split strip (Left: Diet letters + lifestyle hint; Right: FDA quick facts)
+    const splitY = frontY + cardH - 104;
     ctx.strokeStyle = 'rgba(0,0,0,0.18)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(pad + 24, splitY, W - pad * 2 - 48, 54);
+    ctx.strokeRect(pad + 24, splitY, W - pad * 2 - 48, 64);
     ctx.beginPath();
     ctx.moveTo(W / 2, splitY);
-    ctx.lineTo(W / 2, splitY + 54);
+    ctx.lineTo(W / 2, splitY + 64);
     ctx.stroke();
+
+    // Active diet letters from FoodCraftDiet if available
+    let dietLine = '';
+    if (window.FoodCraftDiet && window.FoodCraftDiet.letters) {
+      try {
+        const tmp = window.FoodCraftDiet.letters(recipe);
+        if (tmp && tmp.textContent) dietLine = tmp.textContent.replace(/\s+/g, ' ').trim();
+      } catch {}
+    }
+    ctx.font = '700 12px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#334155';
+    ctx.fillText(dietLine || [recipe.category, recipe.cuisine].filter(Boolean).join(' · '), pad + 36, splitY + 21);
 
     ctx.font = '700 13px "JetBrains Mono", monospace';
     ctx.fillStyle = '#1f6f54';
-    ctx.fillText(N && N.mealHint ? N.mealHint : (recipe.category || 'FoodCraft Recipe'), pad + 36, splitY + 24);
-    ctx.font = '500 12px "Plus Jakarta Sans", sans-serif';
-    ctx.fillStyle = '#57534e';
-    ctx.fillText([recipe.category, recipe.cuisine].filter(Boolean).join(' · '), pad + 36, splitY + 44);
+    ctx.fillText(N && N.mealHint ? N.mealHint : (recipe.category || 'FoodCraft Recipe'), pad + 36, splitY + 41);
+
+    ctx.font = '500 11.5px "Plus Jakarta Sans", sans-serif';
+    ctx.fillStyle = '#64748b';
+    ctx.fillText([recipe.category, recipe.cuisine].filter(Boolean).join(' · '), pad + 36, splitY + 57);
 
     if (N) {
-      ctx.font = '600 12px "JetBrains Mono", monospace';
-      ctx.fillStyle = '#2b2b2b';
+      ctx.font = '600 12.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#1c1917';
       const fLines = wrapLines(ctx, N.factsLine, W / 2 - pad - 48);
-      fLines.slice(0, 2).forEach((fl, i) => ctx.fillText(fl, W / 2 + 14, splitY + 22 + i * 18));
+      fLines.slice(0, 3).forEach((fl, i) => ctx.fillText(fl, W / 2 + 14, splitY + 22 + i * 19));
     }
 
     ctx.font = '500 12px "Plus Jakarta Sans", sans-serif';
     ctx.fillStyle = '#78716c';
-    ctx.fillText('FoodCraft Local Recipe Archive · Front (Ingredients & FDA Facts)', pad + 26, frontY + cardH - 16);
+    ctx.fillText('FoodCraft Local Recipe Archive · Front (Ingredients, Diet Profile & FDA Facts)', pad + 26, frontY + cardH - 16);
 
     // ---------------- BACK CARD ----------------
     const backY = pad + cardH + gap;
@@ -355,7 +368,7 @@
 
     ctx.fillStyle = '#1c1917';
     ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('Directions & Scan Barcode', pad + 26, backY + 58);
+    ctx.fillText('Directions & QR Link', pad + 26, backY + 58);
     ctx.font = '500 14px "Plus Jakarta Sans", sans-serif';
     ctx.fillStyle = '#57534e';
     const backTitle = titleShort.slice(0, 44);
@@ -365,35 +378,65 @@
     // Directions list
     ctx.fillStyle = '#2b2b2b';
     ctx.font = '500 15px "Plus Jakarta Sans", sans-serif';
-    let sy = backY + 108;
-    for (let i = 0; i < steps.length && sy < backY + cardH - 125; i += 1) {
+    let sy = backY + 106;
+    for (let i = 0; i < steps.length && sy < backY + cardH - 162; i += 1) {
       const wrapped = wrapLines(ctx, `${i + 1}. ${steps[i]}`, W - pad * 2 - 56);
       for (const wl of wrapped) {
-        if (sy >= backY + cardH - 125) break;
+        if (sy >= backY + cardH - 162) break;
         ctx.fillText(wl, pad + 28, sy);
-        sy += 24;
+        sy += 23;
       }
-      sy += 6;
+      sy += 5;
     }
 
-    // Barcode & Direct Recipe Link Footer on Back Card
-    const barBoxY = backY + cardH - 108;
+    // Full Per-Serving FDA Summary + Real QR Code Footer on Back Card
+    const qrBoxY = backY + cardH - 146;
+    const qrBoxH = 124;
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(pad + 24, barBoxY, W - pad * 2 - 48, 86);
+    ctx.fillRect(pad + 24, qrBoxY, W - pad * 2 - 48, qrBoxH);
     ctx.strokeStyle = '#cbd5e1';
-    ctx.strokeRect(pad + 24, barBoxY, W - pad * 2 - 48, 86);
+    ctx.strokeRect(pad + 24, qrBoxY, W - pad * 2 - 48, qrBoxH);
 
-    drawCode128(ctx, barcodeVal, pad + 40, barBoxY + 12, 390, 48);
+    // Text block to the left of QR code (Full At-a-Glance FDA + Direct URL)
+    const qrSize = 104;
+    const qrX = W - pad - 24 - qrSize - 12;
+    const qrY = qrBoxY + 10;
 
     ctx.fillStyle = '#1f6f54';
-    ctx.font = '700 13px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('OPEN THIS RECIPE ON FOODCRAFT:', pad + 455, barBoxY + 28);
-    ctx.fillStyle = '#1c1917';
-    ctx.font = '500 12.5px "JetBrains Mono", monospace';
-    ctx.fillText(shareUrl.slice(0, 62), pad + 455, barBoxY + 50);
+    ctx.font = '700 13.5px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('SCAN QR CODE WITH PHONE CAMERA TO OPEN ON FOODCRAFT', pad + 38, qrBoxY + 26);
+
+    if (N && N.analysis && N.analysis.perServing) {
+      const p = N.analysis.perServing;
+      ctx.fillStyle = '#1c1917';
+      ctx.font = '700 12.5px "JetBrains Mono", monospace';
+      ctx.fillText(`PER SERVING (${N.analysis.servings} srv): ${p.kcal} kcal · Protein ${p.protein}g · Carbs ${p.carbs}g · Fat ${p.fat}g (Sat ${p.satFat}g)`, pad + 38, qrBoxY + 50);
+      ctx.font = '600 12px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#334155';
+      ctx.fillText(`Fiber ${p.fiber}g · Sugar ${p.sugar}g · Sodium ${p.sodium}mg · Cholesterol ${p.chol}mg`, pad + 38, qrBoxY + 70);
+    }
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '600 12px "JetBrains Mono", monospace';
+    ctx.fillText(shareUrl.slice(0, 74), pad + 38, qrBoxY + 95);
     ctx.fillStyle = '#64748b';
-    ctx.font = '500 11.5px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('Scan Code-128 barcode or open URL to cook, scale, or smart-modify.', pad + 455, barBoxY + 72);
+    ctx.font = '500 11px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('Cook step-by-step, scale servings, toggle US/Metric, or Smart Modify for your diet.', pad + 38, qrBoxY + 113);
+
+    // Draw real scannable QR Code using CraftBarcode (bwip-js) asynchronously onto canvas
+    if (window.CraftBarcode && window.CraftBarcode.make && window.CraftBarcode.canvas) {
+      try {
+        const made = window.CraftBarcode.make({ type: 'QRCODE', value: shareUrl, ecc: 'M', fg: '#111111', bg: '#ffffff' });
+        window.CraftBarcode.canvas(made, 300).then((qrCanvas) => {
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+        }).catch(() => {
+          drawCode128(ctx, barcodeVal, pad + 38, qrBoxY + 84, 300, 30);
+        });
+      } catch {
+        drawCode128(ctx, barcodeVal, pad + 38, qrBoxY + 84, 300, 30);
+      }
+    }
 
     return { canvas, shareUrl, barcodeVal };
   }
@@ -417,7 +460,7 @@
 
     const head = mk('div', 'fcc-head');
     head.append(
-      mk('h2', null, `📸 Share Front & Back Card + Barcode`),
+      mk('h2', null, `📸 Share Front & Back Card + QR Code`),
       btn('✕ Close', '', close),
     );
 
@@ -678,7 +721,7 @@
 
     const bar = modal.querySelector('.fcc-modal-bar');
     if (bar && !bar.querySelector('[data-fcp2-share]')) {
-      const shareBtn = btn('📸 Share Card + Barcode', 'fca-btn-sm', () => openShareCard(sel), 'Generate Front + Back 3×5 card PNG with scannable barcode & recipe URL');
+      const shareBtn = btn('📸 Share Card + QR', 'fca-btn-sm', () => openShareCard(sel), 'Generate Front + Back 3×5 card PNG with scannable QR code & recipe URL');
       shareBtn.dataset.fcp2Share = '1';
       bar.append(shareBtn);
     }
