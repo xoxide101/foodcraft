@@ -141,13 +141,15 @@
         if (A() && A().render) A().render();
       };
 
+      const doneRow = mk('div', 'fcp-row');
+      doneRow.append(btn('✓ Done', 'fca-btn-primary', close));
       win.append(
         head,
         mk('div', 'fcp-note', 'Hard allergies flag red warnings on recipe cards & modals AND automatically block unsafe protein swaps in Smart Modify.'),
         pills,
         mk('strong', null, 'Dislikes (soft warnings):'),
         dInput,
-        mk('div', 'fcp-row', btn('✓ Done', 'fca-btn-primary', close)),
+        doneRow,
       );
     }
     draw();
@@ -356,7 +358,9 @@
     ctx.fillText('Directions & Scan Barcode', pad + 26, backY + 58);
     ctx.font = '500 14px "Plus Jakarta Sans", sans-serif';
     ctx.fillStyle = '#57534e';
-    ctx.fillText(titleShort, pad + 310, backY + 58);
+    const backTitle = titleShort.slice(0, 44);
+    const btw = ctx.measureText(backTitle).width;
+    ctx.fillText(backTitle, W - pad - 26 - btw, backY + 58);
 
     // Directions list
     ctx.fillStyle = '#2b2b2b';
