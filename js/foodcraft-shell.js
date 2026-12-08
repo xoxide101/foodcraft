@@ -130,42 +130,87 @@
 
     ribbon = window.CraftRibbon({ mount: top, storageKey: KEY, tabs: [
       { id: 'home', label: 'Home', hue: '#1f6f54', groups: [
-        ['Recipes', [Bt('All recipes', I.book, () => go('explorer'), { big: true, title: 'Browse and search every recipe you can see' }),
-                     Bt('New recipe', I.plus, () => A() && A().addRecipe(), { big: true, title: 'Write your own recipe', disabled: () => !S().user })]],
-        ['Find', [Bt('Search', I.search, findBox, { big: true, key: 'Ctrl+F', title: 'Search titles, ingredients and tags' })]],
-        ['View', [
-          Bt('Cards', I.cards, () => view('cards'), { big: true, pressed: () => S().activeTab === 'explorer' && S().viewMode === 'cards' }),
-          Bt('Preview', I.split, () => view('preview'), { big: true, pressed: () => S().activeTab === 'explorer' && S().viewMode === 'preview' }),
-          Bt('List', I.list, () => view('list'), { big: true, pressed: () => S().activeTab === 'explorer' && S().viewMode === 'list' }) ]],
-        ['Keep', [Bt('Collections', I.folder, () => go('collections'), { big: true, title: 'Your cookbooks and lists, and who may see them' })]],
+        ['Recipes', [
+          Bt('All recipes', I.book, () => go('explorer'), { big: true, title: 'Browse and search every recipe you can see' }),
+          { col: [
+            Bt('New recipe', I.plus, () => A() && A().addRecipe(), { title: 'Write your own recipe', disabled: () => !S().user }),
+            Bt('Paste recipe', I.import, () => window.FoodCraftPro && FoodCraftPro.openPasteImporter(), { title: 'Paste any raw recipe text to parse ingredients, steps & FDA facts' }),
+            Bt('Collections', I.folder, () => go('collections'), { title: 'Your cookbooks and lists, and who may see them' }),
+          ] },
+        ]],
+        ['Find & View', [
+          Bt('Search', I.search, findBox, { big: true, key: 'Ctrl+F', title: 'Search titles, ingredients and tags' }),
+          { col: [
+            Bt('Cards', I.cards, () => view('cards'), { pressed: () => S().activeTab === 'explorer' && S().viewMode === 'cards' }),
+            Bt('Preview', I.split, () => view('preview'), { pressed: () => S().activeTab === 'explorer' && S().viewMode === 'preview' }),
+            Bt('List', I.list, () => view('list'), { pressed: () => S().activeTab === 'explorer' && S().viewMode === 'list' }),
+          ] },
+        ]],
+        ['Quick Kitchen', [
+          Bt('What can I make?', I.bulb, () => { if (A()) A().state.ideasClassic = false; go('ideas'); }, { big: true, key: 'Alt+W', title: 'Recipes from what you have, sorted by how little is missing' }),
+          { col: [
+            Bt('Continuous scan', I.bolt, () => window.open('./scan.html', '_blank'), { title: 'Open full-screen Continuous Pantry Scanner for USB barcode scanners (auto-CR) and phone cameras' }),
+            Bt('Scan & snap', I.search, () => window.FoodCraftScanner && FoodCraftScanner.openScanner('photo'), { title: 'Snap a photo, scan phone UPC barcodes, or parse grocery receipts' }),
+            Bt('Shopping list', I.checklist, () => window.FoodCraftPro ? FoodCraftPro.openSmartShopping() : (window.FoodCraftPantry && FoodCraftPantry.showShopping()), { title: 'Aisle-grouped shopping list with cost estimate & MoneyCraft link' }),
+          ] },
+        ]],
       ] },
       { id: 'cook', label: 'Cook', hue: '#c2410c', groups: [
-        ['Kitchen', [Bt('Cook mode', I.sparkle, () => window.FoodCraftCook && FoodCraftCook.openCookMode(S().selectedRecipe), { big: true, title: 'Step-by-step Cook Mode with live servings scaler, US/Metric toggle, and auto-detected timers' }),
-                     Bt('Meal plan', I.shelf, () => window.FoodCraftCook && FoodCraftCook.openMealPlan(), { big: true, title: 'Plan Mon–Sun meals and build a combined shopping list' }),
-                     Bt('Nutrition / FDA', I.chart, () => window.FoodCraftNutrition && FoodCraftNutrition.openUsdaManager(), { big: true, title: 'Browse local USDA/FDA nutrition database or import USDA CSV/JSON' }),
-                     Bt('Share card', I.cards, () => window.FoodCraftPro && FoodCraftPro.openShareCard(S().selectedRecipe), { big: true, title: 'Create Front + Back 3×5 recipe card PNG with scannable QR code & recipe URL' }),
-                     Bt('Cookbook PDF', I.book, () => window.FoodCraftPrimary && FoodCraftPrimary.openCookbookMaker(), { big: true, title: 'Generate a printable Family Cookbook with Cover, TOC & FDA facts' })]],
-        ['Ideas', [Bt('What can I make?', I.bulb, () => { if (A()) A().state.ideasClassic = false; go('ideas'); }, { big: true, title: 'Recipes from what you have, sorted by how little is missing' }),
-                   Bt('Scan & snap', I.search, () => window.FoodCraftScanner && FoodCraftScanner.openScanner('photo'), { big: true, title: 'Snap a photo (local Ollama vision + offline tap), scan phone UPC barcodes, or parse grocery receipts into Pantry + USDA calories' }),
-                   Bt('Continuous scan', I.bolt, () => window.open('./scan.html', '_blank'), { big: true, title: 'Open dedicated full-screen Continuous Pantry Scanner for handheld USB barcode scanners (auto-CR) and phone cameras' }),
-                   Bt('Use it up', I.pulse, () => window.FoodCraftPrimary && FoodCraftPrimary.openFridgeTracker(), { big: true, title: 'Track fridge items expiring soon and find recipes to use them first' }),
-                   Bt('Shopping list', I.checklist, () => window.FoodCraftPro ? FoodCraftPro.openSmartShopping() : (window.FoodCraftPantry && FoodCraftPantry.showShopping()), { big: true, title: 'Aisle-grouped shopping list with cost estimate & MoneyCraft link' }),
-                   Bt('Paste recipe', I.plus, () => window.FoodCraftPro && FoodCraftPro.openPasteImporter(), { big: true, title: 'Paste any raw recipe text to parse ingredients, steps & FDA facts' })]],
-        ['Diet', [Bt('Make it fit', I.leaf, () => window.FoodCraftDiet && FoodCraftDiet.open(S().selectedRecipe), { big: true, title: 'Make the open recipe vegan, vegetarian, gluten-free… (rules in the browser, no AI needed)' }),
-                  Bt('My diet', I.person, () => window.FoodCraftDiet && FoodCraftDiet.open(S().selectedRecipe || (S().recipes || [])[0]), { big: true, title: 'Choose how you eat: every recipe card then shows if it fits' }),
-                  Bt('Allergies', I.key, () => window.FoodCraftPro && FoodCraftPro.openAllergyProfile(), { big: true, title: 'Set household hard allergies & dislikes (flags cards and blocks unsafe protein swaps)' })]],
-        ['Change', [Bt('Smart modify', I.sparkle, () => window.FoodCraftModifier && FoodCraftModifier.openModifier(S().selectedRecipe), { big: true, title: 'Intelligently modify any recipe: Add Protein, Make Dairy-Free, Gluten-Free, Low-Carb, Low-Sodium, Vegan… with live FDA nutrition diff' }),
-                    Bt('Change a recipe', I.sparkle, () => go('remix'), { big: true, title: 'Adapt a recipe with the AI, or mix two recipes' })]],
+        ['Kitchen', [
+          Bt('Cook mode', I.sparkle, () => window.FoodCraftCook && FoodCraftCook.openCookMode(S().selectedRecipe), { big: true, key: 'Alt+C', title: 'Step-by-step Cook Mode with live servings scaler, US/Metric toggle, and auto-detected timers' }),
+          { col: [
+            Bt('Meal plan', I.shelf, () => window.FoodCraftCook && FoodCraftCook.openMealPlan(), { title: 'Plan Mon–Sun meals and build a combined shopping list' }),
+            Bt('Share card', I.cards, () => window.FoodCraftPro && FoodCraftPro.openShareCard(S().selectedRecipe), { title: 'Create Front + Back 3×5 recipe card PNG with scannable QR code & recipe URL' }),
+            Bt('Cookbook PDF', I.book, () => window.FoodCraftPrimary && FoodCraftPrimary.openCookbookMaker(), { title: 'Generate a printable Family Cookbook with Cover, TOC & FDA facts' }),
+          ] },
+        ]],
+        ['Pantry & Scan', [
+          Bt('What can I make?', I.bulb, () => { if (A()) A().state.ideasClassic = false; go('ideas'); }, { big: true, key: 'Alt+W', title: 'Recipes from what you have, sorted by how little is missing' }),
+          { col: [
+            Bt('Continuous scan', I.bolt, () => window.open('./scan.html', '_blank'), { title: 'Dedicated full-screen Continuous Pantry Scanner for handheld USB barcode scanners (auto-CR) & phones' }),
+            Bt('Scan & snap', I.search, () => window.FoodCraftScanner && FoodCraftScanner.openScanner('photo'), { title: 'Snap a photo (local Ollama vision + offline tap), scan UPCs, or parse grocery receipts' }),
+            Bt('Use it up', I.pulse, () => window.FoodCraftPrimary && FoodCraftPrimary.openFridgeTracker(), { title: 'Track fridge items expiring soon and find recipes to use them first' }),
+          ] },
+        ]],
+        ['List & Intake', [
+          Bt('Shopping list', I.checklist, () => window.FoodCraftPro ? FoodCraftPro.openSmartShopping() : (window.FoodCraftPantry && FoodCraftPantry.showShopping()), { big: true, key: 'Alt+B', title: 'Aisle-grouped shopping list with cost estimate & MoneyCraft link' }),
+          { col: [
+            Bt('Paste recipe', I.plus, () => window.FoodCraftPro && FoodCraftPro.openPasteImporter(), { title: 'Paste any raw recipe text to parse ingredients, steps & FDA facts' }),
+            Bt('Nutrition / FDA', I.chart, () => window.FoodCraftNutrition && FoodCraftNutrition.openUsdaManager(), { title: 'Browse local USDA/FDA nutrition database or import USDA CSV/JSON' }),
+            Bt('MoneyCraft', I.folder, () => window.open('/craft/moneycraft/', '_blank'), { title: 'Open MoneyCraft grocery budget & transactions' }),
+          ] },
+        ]],
+        ['Diet & Modify', [
+          Bt('Smart modify', I.sparkle, () => window.FoodCraftModifier && FoodCraftModifier.openModifier(S().selectedRecipe), { big: true, key: 'Alt+M', title: 'Intelligently modify any recipe: Add Protein, Dairy-Free, Gluten-Free, Low-Carb, Low-Sodium, Vegan…' }),
+          { col: [
+            Bt('Make it fit', I.leaf, () => window.FoodCraftDiet && FoodCraftDiet.open(S().selectedRecipe), { title: 'Make the open recipe vegan, vegetarian, gluten-free…' }),
+            Bt('My diet', I.person, () => window.FoodCraftDiet && FoodCraftDiet.open(S().selectedRecipe || (S().recipes || [])[0]), { title: 'Choose how you eat: every recipe card shows if it fits' }),
+            Bt('Allergies', I.key, () => window.FoodCraftPro && FoodCraftPro.openAllergyProfile(), { title: 'Set household hard allergies & dislikes' }),
+          ] },
+          Bt('AI Remix', I.sparkle, () => go('remix'), { big: true, title: 'Adapt a recipe with the AI, or mix two recipes' }),
+        ]],
       ] },
       { id: 'manage', label: 'Manage', hue: '#6d28d9', groups: [
-        ['Sort', [Bt('Categories & tags', I.tag, owner(() => go('taxonomy')), { big: true })]],
-        ['Cards', [Bt('Card templates', I.cards, owner(() => go('cardtpl')), { big: true, title: 'Make and change the index card looks (paper, colour mark, fonts, spots) on a sample card' })]],
-        ['Speed', [Bt('Speed up', I.bolt, owner(() => window.FoodCraftPantry && FoodCraftPantry.openSpeed()), { big: true, title: 'Sort columns, indexes and the ingredient index: faster pages and What can I make?' })]],
-        ['Database', [{ col: [Bt('Import recipes', I.import, owner(() => go('storage', 'import'))), Bt('Statistics', I.chart, owner(() => go('storage', 'stats'))), Bt('Turbo & indexes', I.bolt, owner(() => go('storage', 'turbo')))] },
-                      { col: [Bt('Record test', I.check, owner(() => go('storage', 'testing'))), Bt('Tidy & sort', I.clear, owner(() => go('storage', 'cleanup'))), Bt('Config & scripts', I.code, owner(() => go('storage', 'deploy')))] }]],
-        ['Setup', [Bt('Setup & AI', I.gear, owner(() => go('setup')), { big: true, title: 'Owner, people and the local AI (browser first, then your own llama.cpp or Ollama)' }),
-                   Bt('Health & logs', I.pulse, owner(() => go('debug')), { big: true })]],
-        ['People', [Bt('Older accounts', I.key, () => A() && A().openAuthModal('login'), { big: true, title: 'FoodCraft’s own sign-in from before the Craft account' })]],
+        ['Catalog', [
+          Bt('Speed up', I.bolt, owner(() => window.FoodCraftPantry && FoodCraftPantry.openSpeed()), { big: true, title: 'Sort columns, indexes and the ingredient index: faster pages and What can I make?' }),
+          { col: [
+            Bt('Categories & tags', I.tag, owner(() => go('taxonomy'))),
+            Bt('Card templates', I.cards, owner(() => go('cardtpl')), { title: 'Customize index card looks' }),
+            Bt('Older accounts', I.key, () => A() && A().openAuthModal('login'), { title: 'FoodCraft’s own sign-in from before the Craft account' }),
+          ] },
+        ]],
+        ['Database', [
+          { col: [Bt('Import recipes', I.import, owner(() => go('storage', 'import'))), Bt('Statistics', I.chart, owner(() => go('storage', 'stats'))), Bt('Turbo & indexes', I.bolt, owner(() => go('storage', 'turbo')))] },
+          { col: [Bt('Record test', I.check, owner(() => go('storage', 'testing'))), Bt('Tidy & sort', I.clear, owner(() => go('storage', 'cleanup'))), Bt('Config & scripts', I.code, owner(() => go('storage', 'deploy')))] },
+        ]],
+        ['System', [
+          Bt('Setup & AI', I.gear, owner(() => go('setup')), { big: true, title: 'Owner, people and the local AI (browser first, then your own llama.cpp or Ollama)' }),
+          { col: [
+            Bt('Health & logs', I.pulse, owner(() => go('debug'))),
+            Bt('Craft Suite', I.folder, () => { window.location.href = '/craft/'; }, { title: 'Return to Craft Suite Home' }),
+            Bt('Print view', I.cards, () => window.print(), { title: 'Print the current FoodCraft view' }),
+          ] },
+        ]],
       ] },
     ] });
 
