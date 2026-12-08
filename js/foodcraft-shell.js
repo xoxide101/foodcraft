@@ -170,18 +170,77 @@
     tb = window.CraftTitlebar({ appName: 'FoodCraft', storageKey: KEY, colors: ['#1f6f54', '#14513c'], mount: top, logo: LOGO, ribbon,
       toast: (m) => A() && A().showToast(m),
       menus: () => [
-        ['File', [{ label: 'New recipe…', run: () => A() && A().addRecipe() }, { label: 'Import recipes…', run: () => go('storage', 'import') }]],
-        ['View', [{ label: 'Cards', run: () => view('cards') }, { label: 'Preview', run: () => view('preview') }, { label: 'List', run: () => view('list') }, { label: 'Light or dark', run: () => A() && A().toggleTheme() }]],
-        ['Go', Object.entries(PAGES).filter(([id]) => isOwner() || ['explorer', 'remix', 'ideas', 'collections'].includes(id)).map(([id, label]) => ({ label, run: () => go(id) }))],
+        ['File', [
+          { label: 'New recipe…', key: 'Alt+N', disabled: () => !S().user, run: () => A() && A().addRecipe() },
+          { label: 'Paste a recipe…', key: 'Alt+P', run: () => window.FoodCraftPro && FoodCraftPro.openPasteImporter() },
+          { label: 'Import recipes…', disabled: () => !isOwner(), run: () => go('storage', 'import') },
+          '-',
+          { heading: 'Scan & Intake' },
+          { label: 'Continuous Pantry Scanner (USB / Phone)', key: 'Alt+S', run: () => window.open('./scan.html', '_blank') },
+          { label: 'Snap Photo / Barcode / Receipt…', key: 'Alt+I', run: () => window.FoodCraftScanner && FoodCraftScanner.openScanner('photo') },
+          '-',
+          { heading: 'Share & Print' },
+          { label: 'Share 3×5 Card + QR Code…', run: () => window.FoodCraftPro && FoodCraftPro.openShareCard(S().selectedRecipe) },
+          { label: 'Family Cookbook PDF…', run: () => window.FoodCraftPrimary && FoodCraftPrimary.openCookbookMaker() },
+          { label: 'Print current view', key: 'Ctrl+P', run: () => window.print() },
+          '-',
+          { heading: 'Craft Suite' },
+          { label: 'Craft Suite Home', run: () => { window.location.href = '/craft/'; } },
+          { label: 'Open MoneyCraft', run: () => window.open('/craft/moneycraft/', '_blank') },
+        ]],
+        ['Kitchen', [
+          { label: 'What can I make?', key: 'Alt+W', run: () => { if (A()) A().state.ideasClassic = false; go('ideas'); } },
+          { label: 'Cook Mode (Hands-Free)', key: 'Alt+C', run: () => window.FoodCraftCook && FoodCraftCook.openCookMode(S().selectedRecipe) },
+          { label: 'Smart Recipe Modifier…', key: 'Alt+M', run: () => window.FoodCraftModifier && FoodCraftModifier.openModifier(S().selectedRecipe) },
+          { label: 'Weekly Meal Plan…', key: 'Alt+L', run: () => window.FoodCraftCook && FoodCraftCook.openMealPlan() },
+          '-',
+          { label: 'Smart Shopping List…', key: 'Alt+B', run: () => window.FoodCraftPro ? FoodCraftPro.openSmartShopping() : (window.FoodCraftPantry && FoodCraftPantry.showShopping()) },
+          { label: 'Use It Up (Fridge Expiry)…', key: 'Alt+E', run: () => window.FoodCraftPrimary && FoodCraftPrimary.openFridgeTracker() },
+          { label: 'USDA / FDA Nutrition Database…', run: () => window.FoodCraftNutrition && FoodCraftNutrition.openUsdaManager() },
+          '-',
+          { label: 'My Diet Preferences…', run: () => window.FoodCraftDiet && FoodCraftDiet.open(S().selectedRecipe || (S().recipes || [])[0]) },
+          { label: 'Household Allergies & Dislikes…', run: () => window.FoodCraftPro && FoodCraftPro.openAllergyProfile() },
+        ]],
+        ['View', [
+          { label: 'Cards', checked: () => S().activeTab === 'explorer' && S().viewMode === 'cards', run: () => view('cards') },
+          { label: 'Preview', checked: () => S().activeTab === 'explorer' && S().viewMode === 'preview', run: () => view('preview') },
+          { label: 'List', checked: () => S().activeTab === 'explorer' && S().viewMode === 'list', run: () => view('list') },
+          '-',
+          { label: 'Search recipes', key: 'Ctrl+F', run: findBox },
+          { label: 'Light or dark theme', key: 'Alt+T', run: () => A() && A().toggleTheme() },
+        ]],
+        ['Go', Object.entries(PAGES).filter(([id]) => isOwner() || ['explorer', 'remix', 'ideas', 'collections'].includes(id)).map(([id, label]) => ({ label, checked: () => S().activeTab === id, run: () => go(id) }))],
       ],
-      quick: [{ icon: 'search', title: 'Search recipes', run: findBox }],
+      quick: [
+        { icon: 'search', title: 'Search recipes', key: 'Ctrl+F', run: findBox },
+        { icon: 'bolt', title: 'Continuous Pantry Scanner (USB / Phone)', key: 'Alt+S', run: () => window.open('./scan.html', '_blank') },
+        { icon: 'bulb', title: 'What can I make?', key: 'Alt+W', run: () => { if (A()) A().state.ideasClassic = false; go('ideas'); } },
+        { icon: 'checklist', title: 'Smart Shopping List', key: 'Alt+B', run: () => window.FoodCraftPro ? FoodCraftPro.openSmartShopping() : (window.FoodCraftPantry && FoodCraftPantry.showShopping()) },
+      ],
       getTitle: () => PAGES[S().activeTab] || 'FoodCraft',
       getStatus: () => ({ text: S().loading ? 'Connecting…' : '' }),
       getInfo: () => [],
       rightEls: [themeBtn(), window.CraftAccount && CraftAccount.button ? CraftAccount.button() : null].filter(Boolean) });
     top.prepend(tb.el); top.append(ribbon.el);
     buildStatus();
-    document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f' && S().activeTab === 'explorer') { e.preventDefault(); findBox(); } });
+    document.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) || '';
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable);
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f' && S().activeTab === 'explorer') { e.preventDefault(); findBox(); return; }
+      if (typing || !e.altKey || e.ctrlKey || e.metaKey) return;
+      const k = e.key.toLowerCase();
+      if (k === 's') { e.preventDefault(); window.open('./scan.html', '_blank'); }
+      else if (k === 'i') { e.preventDefault(); window.FoodCraftScanner && FoodCraftScanner.openScanner('photo'); }
+      else if (k === 'w') { e.preventDefault(); if (A()) A().state.ideasClassic = false; go('ideas'); }
+      else if (k === 'c') { e.preventDefault(); window.FoodCraftCook && FoodCraftCook.openCookMode(S().selectedRecipe); }
+      else if (k === 'm') { e.preventDefault(); window.FoodCraftModifier && FoodCraftModifier.openModifier(S().selectedRecipe); }
+      else if (k === 'l') { e.preventDefault(); window.FoodCraftCook && FoodCraftCook.openMealPlan(); }
+      else if (k === 'b') { e.preventDefault(); window.FoodCraftPro ? FoodCraftPro.openSmartShopping() : (window.FoodCraftPantry && FoodCraftPantry.showShopping()); }
+      else if (k === 'e') { e.preventDefault(); window.FoodCraftPrimary && FoodCraftPrimary.openFridgeTracker(); }
+      else if (k === 'p') { e.preventDefault(); window.FoodCraftPro && FoodCraftPro.openPasteImporter(); }
+      else if (k === 'n' && S().user) { e.preventDefault(); A() && A().addRecipe(); }
+      else if (k === 't') { e.preventDefault(); A() && A().toggleTheme(); }
+    });
     if (A()) A().render();
   }
 
