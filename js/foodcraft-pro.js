@@ -237,16 +237,55 @@
     return `${base}#recipe=${encodeURIComponent(recipe.id || '')}`;
   }
 
-  function renderFrontBackCanvas(recipe) {
+  // PNG pHYs chunk injector so downloaded PNGs carry exact 150/300/600/1200/2400 DPI print metadata
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n += 1) {
+      let c = n;
+      for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i += 1) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  function injectPngDpi(pngBytes, dpi) {
+    if (!pngBytes || pngBytes.length < 33) return pngBytes;
+    const ppm = Math.round((Number(dpi) || 300) / 0.0254);
+    const chunk = new Uint8Array(21);
+    const dv = new DataView(chunk.buffer);
+    dv.setUint32(0, 9); // data length
+    chunk[4] = 112; chunk[5] = 72; chunk[6] = 89; chunk[7] = 115; // 'pHYs'
+    dv.setUint32(8, ppm);
+    dv.setUint32(12, ppm);
+    chunk[16] = 1; // unit = meters
+    dv.setUint32(17, crc32(chunk.subarray(4, 17)));
+    const out = new Uint8Array(pngBytes.length + chunk.length);
+    out.set(pngBytes.subarray(0, 33), 0); // PNG signature (8) + IHDR (25)
+    out.set(chunk, 33);
+    out.set(pngBytes.subarray(33), 33 + chunk.length);
+    return out;
+  }
+
+  function renderFrontBackCanvas(recipe, dpi) {
     const W = 1080;
     const cardH = 620;
     const gap = 36;
     const pad = 40;
-    const H = pad * 2 + cardH * 2 + gap;
+    const H = pad * 2 + cardH * 2 + gap; // 1356 logical px (~5.0 x 6.28 in)
+    const targetDpi = Number(dpi) || 0;
+    // Logical preview (dpi=0) renders at 1080x1356; export DPI scales based on 5.0" wide print card
+    const scale = targetDpi > 0 ? (targetDpi * 5) / W : 1;
+    const pxW = Math.round(W * scale);
+    const pxH = Math.round(H * scale);
     const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
+    canvas.width = pxW;
+    canvas.height = pxH;
     const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
 
     const N = window.FoodCraftNutrition ? window.FoodCraftNutrition.cardSummary(recipe) : null;
     const ings = (Array.isArray(recipe.ingredients) ? recipe.ingredients : []).map(ingText).filter(Boolean);
@@ -424,10 +463,12 @@
     ctx.fillText('Cook step-by-step, scale servings, toggle US/Metric, or Smart Modify for your diet.', pad + 38, qrBoxY + 113);
 
     // Draw real scannable QR Code using CraftBarcode (bwip-js) asynchronously onto canvas
+    let ready = Promise.resolve();
     if (window.CraftBarcode && window.CraftBarcode.make && window.CraftBarcode.canvas) {
       try {
         const made = window.CraftBarcode.make({ type: 'QRCODE', value: shareUrl, ecc: 'M', fg: '#111111', bg: '#ffffff' });
-        window.CraftBarcode.canvas(made, 300).then((qrCanvas) => {
+        const qrPx = Math.max(300, Math.min(1200, Math.round(qrSize * scale * 2)));
+        ready = window.CraftBarcode.canvas(made, qrPx).then((qrCanvas) => {
           ctx.imageSmoothingEnabled = false;
           ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
         }).catch(() => {
@@ -438,19 +479,24 @@
       }
     }
 
-    return { canvas, shareUrl, barcodeVal };
+    return { canvas, ready, shareUrl, barcodeVal, pxW, pxH, dpi: targetDpi || 216 };
   }
 
   function openShareCard(recipe) {
     const rec = recipe || (A() && A().state && (A().state.selectedRecipe || (A().state.recipes || [])[0]));
     if (!rec) return;
 
-    const { canvas, shareUrl, barcodeVal } = renderFrontBackCanvas(rec);
+    const DPI_CHOICES = [150, 300, 600, 1200, 2400];
+    let selDpi = (function () { try { const v = Number(localStorage.getItem('foodcraft-export-dpi')); return DPI_CHOICES.includes(v) ? v : 300; } catch { return 300; } })();
+    let selFmt = (function () { try { const v = localStorage.getItem('foodcraft-export-fmt'); return ['png', 'jpeg', 'webp'].includes(v) ? v : 'png'; } catch { return 'png'; } })();
+    let selQual = (function () { try { const v = Number(localStorage.getItem('foodcraft-export-qual')); return v >= 70 && v <= 100 ? v : 95; } catch { return 95; } })();
+
+    const { canvas: previewCanvas, shareUrl, barcodeVal } = renderFrontBackCanvas(rec, 0);
     const back = mk('div', 'fcc-backdrop');
     const win = mk('div', 'fcc-win');
     win.setAttribute('role', 'dialog');
     win.setAttribute('aria-modal', 'true');
-    win.setAttribute('aria-label', 'Share Recipe Card Picture & Barcode');
+    win.setAttribute('aria-label', 'Print, Share & Export Recipe');
     back.append(win);
 
     const close = () => { document.removeEventListener('keydown', onKey); back.remove(); };
@@ -458,52 +504,170 @@
     document.addEventListener('keydown', onKey);
     back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
 
+    const slug = String(rec.title || 'recipe').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'recipe';
+
     const head = mk('div', 'fcc-head');
     head.append(
-      mk('h2', null, `📸 Share Front & Back Card + QR Code`),
+      mk('h2', null, `🖨 Print, Share & Export — ${rec.title || 'Recipe'}`),
       btn('✕ Close', '', close),
     );
 
+    const optBox = mk('div', 'fcp-box');
+    optBox.style.padding = '10px 12px';
+
+    const dimInfo = mk('div', 'fcp-note');
+    const updateDimInfo = () => {
+      const w = Math.round(selDpi * 5);
+      const h = Math.round((w * 1356) / 1080);
+      dimInfo.textContent = `Output: ${w.toLocaleString()} × ${h.toLocaleString()} px (5.0 × 6.28 in @ ${selDpi} DPI · ${selFmt.toUpperCase()}${selFmt === 'png' ? ' Lossless + DPI tag' : ` · ${selQual}% quality`})`;
+    };
+
+    const dpiRow = mk('div', 'fcp-row');
+    dpiRow.append(mk('strong', null, 'Resolution (DPI):'));
+    const dpiBtns = [];
+    DPI_CHOICES.forEach((d) => {
+      const b = mk('button', 'fca-btn fca-btn-sm' + (selDpi === d ? ' fca-btn-primary' : ''), `${d} DPI`);
+      b.type = 'button';
+      b.onclick = () => {
+        selDpi = d;
+        try { localStorage.setItem('foodcraft-export-dpi', String(d)); } catch {}
+        dpiBtns.forEach(([x, el]) => el.classList.toggle('fca-btn-primary', x === selDpi));
+        updateDimInfo();
+      };
+      dpiBtns.push([d, b]);
+      dpiRow.append(b);
+    });
+
+    const fmtRow = mk('div', 'fcp-row');
+    fmtRow.style.marginTop = '8px';
+    fmtRow.append(mk('strong', null, 'Format:'));
+    const qualWrap = mk('label', 'fcp-row');
+    qualWrap.style.gap = '6px';
+    const qSlider = mk('input');
+    qSlider.type = 'range'; qSlider.min = '70'; qSlider.max = '100'; qSlider.step = '5'; qSlider.value = String(selQual);
+    const qLbl = mk('span', 'fcp-note', `Quality: ${selQual}%`);
+    qSlider.oninput = () => {
+      selQual = Number(qSlider.value);
+      qLbl.textContent = `Quality: ${selQual}%`;
+      try { localStorage.setItem('foodcraft-export-qual', String(selQual)); } catch {}
+      updateDimInfo();
+    };
+    qualWrap.append(qLbl, qSlider);
+    const syncQualVis = () => { qualWrap.style.display = selFmt === 'png' ? 'none' : 'inline-flex'; };
+
+    const fmtBtns = [];
+    [['png', 'PNG (Lossless)'], ['jpeg', 'JPG'], ['webp', 'WebP']].forEach(([id, lbl]) => {
+      const b = mk('button', 'fca-btn fca-btn-sm' + (selFmt === id ? ' fca-btn-primary' : ''), lbl);
+      b.type = 'button';
+      b.onclick = () => {
+        selFmt = id;
+        try { localStorage.setItem('foodcraft-export-fmt', id); } catch {}
+        fmtBtns.forEach(([x, el]) => el.classList.toggle('fca-btn-primary', x === selFmt));
+        syncQualVis();
+        updateDimInfo();
+      };
+      fmtBtns.push([id, b]);
+      fmtRow.append(b);
+    });
+    fmtRow.append(qualWrap);
+    syncQualVis();
+    updateDimInfo();
+    optBox.append(dpiRow, fmtRow, dimInfo);
+
+    async function buildExportBlob(targetDpi, fmt, qual) {
+      const { canvas: hiCanvas, ready } = renderFrontBackCanvas(rec, targetDpi);
+      await ready;
+      const mime = fmt === 'jpeg' ? 'image/jpeg' : (fmt === 'webp' ? 'image/webp' : 'image/png');
+      const blob = await new Promise((res) => hiCanvas.toBlob(res, mime, qual / 100));
+      if (fmt === 'png' && blob) {
+        const buf = new Uint8Array(await blob.arrayBuffer());
+        return new Blob([injectPngDpi(buf, targetDpi)], { type: 'image/png' });
+      }
+      return blob;
+    }
+
     const wrap = mk('div', 'fcp2-canvas-wrap');
-    wrap.append(canvas);
+    wrap.append(previewCanvas);
 
     const acts = mk('div', 'fcp-row');
-    acts.append(
-      btn('⬇ Download PNG (Front + Back)', 'fca-btn-primary', () => {
+    const saveImgBtn = btn('⬇ Save Image', 'fca-btn-primary', async () => {
+      saveImgBtn.disabled = true;
+      const orig = saveImgBtn.textContent;
+      saveImgBtn.textContent = `Rendering ${selDpi} DPI…`;
+      try {
+        const blob = await buildExportBlob(selDpi, selFmt, selQual);
+        const url = URL.createObjectURL(blob);
+        const ext = selFmt === 'jpeg' ? 'jpg' : selFmt;
         const a = document.createElement('a');
-        a.download = `${String(rec.title || 'recipe').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}-card.png`;
-        a.href = canvas.toDataURL('image/png');
+        a.download = `${slug}-${selDpi}dpi.${ext}`;
+        a.href = url;
         a.click();
-      }),
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        if (A() && A().showToast) A().showToast(`Saved ${slug}-${selDpi}dpi.${ext} (${selDpi} DPI)`);
+      } catch (err) {
+        if (A() && A().showToast) A().showToast(`Export failed at ${selDpi} DPI (${err.message}). Try 600 or 1200 DPI.`);
+      } finally {
+        saveImgBtn.disabled = false;
+        saveImgBtn.textContent = orig;
+      }
+    });
+
+    const printPdfBtn = btn('🖨 Print / Save PDF', '', async () => {
+      printPdfBtn.disabled = true;
+      const orig = printPdfBtn.textContent;
+      printPdfBtn.textContent = `Preparing ${selDpi} DPI PDF…`;
+      try {
+        const printDpi = Math.min(selDpi, 1200); // 1200 DPI is ultra-sharp for browser PDF print engines
+        const blob = await buildExportBlob(printDpi, 'png', 100);
+        const imgUrl = URL.createObjectURL(blob);
+        const w = window.open('', '_blank');
+        if (!w) { if (A() && A().showToast) A().showToast('Allow pop-ups to Print / Save PDF.'); return; }
+        w.document.write(`<!doctype html><html><head><title>${rec.title} (${selDpi} DPI) — FoodCraft</title><style>@page{margin:0.25in}body{margin:0;text-align:center;background:#fff}img{width:5in;max-width:100%;height:auto;display:block;margin:0 auto}</style></head><body><img src="${imgUrl}" onload="setTimeout(function(){window.print()},120)"/></body></html>`);
+        w.document.close();
+      } finally {
+        printPdfBtn.disabled = false;
+        printPdfBtn.textContent = orig;
+      }
+    });
+
+    acts.append(
+      saveImgBtn,
+      printPdfBtn,
       btn('📋 Copy Image', '', () => {
-        canvas.toBlob(async (blob) => {
+        previewCanvas.toBlob(async (blob) => {
           try {
             if (navigator.clipboard && window.ClipboardItem) {
               await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
               if (A() && A().showToast) A().showToast('Front + Back card image copied to clipboard!');
             } else {
-              if (A() && A().showToast) A().showToast('Use Download PNG on this browser.');
+              if (A() && A().showToast) A().showToast('Use Save Image on this browser.');
             }
           } catch {
-            if (A() && A().showToast) A().showToast('Use Download PNG on HTTP LAN pages.');
+            if (A() && A().showToast) A().showToast('Use Save Image on HTTP LAN pages.');
           }
         });
       }),
-      btn('🔗 Copy Recipe URL', '', () => {
+      btn('🔗 Copy URL', '', () => {
         navigator.clipboard && navigator.clipboard.writeText(shareUrl).then(() => A() && A().showToast('Direct link copied: ' + shareUrl));
       }),
-      btn('🖨 Print 3×5 Card', '', () => {
-        const imgUrl = canvas.toDataURL('image/png');
-        const w = window.open('', '_blank');
-        if (!w) return;
-        w.document.write(`<title>${rec.title} — FoodCraft Card</title><body style="margin:0;text-align:center"><img src="${imgUrl}" style="max-width:100%;height:auto" onload="window.print()"/></body>`);
-        w.document.close();
+      btn('📦 Export JSON', '', () => {
+        const payload = Object.assign({}, rec, {
+          exportedAt: new Date().toISOString(),
+          exportDpi: selDpi,
+          shareUrl,
+          nutrition: window.FoodCraftNutrition ? window.FoodCraftNutrition.analyzeRecipe(rec) : null,
+        });
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.download = `${slug}.foodcraft.json`;
+        a.href = url;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
       }),
-      mk('span', 'grow'),
-      mk('span', 'fcp-note', `Barcode: ${barcodeVal}`),
     );
 
-    win.append(head, mk('div', 'fcp-note', `Ready to send or print — includes Front (Ingredients + FDA Facts), Back (Directions), scannable Code-128 barcode, and link to ${shareUrl}`), acts, wrap);
+    win.append(head, optBox, acts, wrap);
     document.body.append(back);
   }
 
@@ -721,7 +885,7 @@
 
     const bar = modal.querySelector('.fcc-modal-bar');
     if (bar && !bar.querySelector('[data-fcp2-share]')) {
-      const shareBtn = btn('📸 Share Card + QR', 'fca-btn-sm', () => openShareCard(sel), 'Generate Front + Back 3×5 card PNG with scannable QR code & recipe URL');
+      const shareBtn = btn('🖨 Print / Share / Export', 'fca-btn-sm', () => openShareCard(sel), 'Print, Share, or Export as PNG/JPG/WebP/PDF/JSON at 150–2400 DPI');
       shareBtn.dataset.fcp2Share = '1';
       bar.append(shareBtn);
     }
@@ -757,8 +921,8 @@
           rateBar.remove();
           enhanceModalsAndDeepLink();
         }),
-        cur.lastMade ? mk('span', 'fcp-note', `Last cooked ${cur.lastMade}`) : null,
       );
+      if (cur.lastMade) rateBar.append(mk('span', 'fcp-note', `Last cooked ${cur.lastMade}`));
       if (bar) bar.after(rateBar);
       else modal.prepend(rateBar);
     }

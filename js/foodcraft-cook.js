@@ -229,6 +229,11 @@
           draw();
         };
         scaleBar.append(uBtn);
+        const pBtn = mk('button', 'fcc-scale-btn', '🖨 Export');
+        pBtn.type = 'button';
+        pBtn.title = 'Print, Share & Export as Image or PDF (150–2400 DPI)';
+        pBtn.onclick = () => window.FoodCraftPro.openShareCard(rec);
+        scaleBar.append(pBtn);
       }
       scaleBar.append(btn('✕ Exit', '', cleanup));
       head.append(titleWrap, scaleBar);

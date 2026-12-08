@@ -2323,6 +2323,9 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
           el('button', { type: 'button', className: 'fci-remix', text: '✎', title: 'Open full recipe page to edit, add or remove ingredients & steps',
             'aria-label': 'Open full recipe and edit',
             onClick: (e) => { e.stopPropagation(); state.bigCard = null; state.selectedRecipe = r; render(); } }),
+          el('button', { type: 'button', className: 'fci-remix', text: '🖨', title: 'Print, Share & Export (Image / PDF / 150–2400 DPI)',
+            'aria-label': 'Print, Share and Export recipe',
+            onClick: (e) => { e.stopPropagation(); if (window.FoodCraftPro) window.FoodCraftPro.openShareCard(r); } }),
           flipBtn(true),
         ]);
         default: return null;
