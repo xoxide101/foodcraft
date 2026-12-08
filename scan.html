@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Continuous Pantry Scanner – FoodCraft</title>
+<meta name="theme-color" content="#0f172a">
+<style>
+  :root{
+    --bg:#0f172a;--surface:#1e293b;--surface2:#0b1324;--edge:#334155;
+    --ink:#f8fafc;--muted:#94a3b8;--accent:#22c55e;--accent-dark:#15803d;
+    --warn:#f59e0b;--danger:#ef4444;--blue:#38bdf8;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+  .wrap{max-width:780px;margin:0 auto;padding:12px 14px 90px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--edge)}
+  header h1{margin:0;font-size:18px;display:flex;align-items:center;gap:8px}
+  .badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#1e3a5f;color:var(--blue)}
+  .hdr-acts{display:flex;gap:6px;flex-wrap:wrap}
+  .btn{border:1px solid var(--edge);background:var(--surface);color:var(--ink);border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+  .btn:hover{border-color:#64748b}
+  .btn.pri{background:var(--accent-dark);border-color:var(--accent);color:#fff}
+  .btn.pri:hover{background:#166534}
+  .btn.blue{background:#0369a1;border-color:var(--blue);color:#fff}
+  .btn.warn{background:#92400e;border-color:var(--warn);color:#fff}
+  .btn.danger{background:#7f1d1d;border-color:var(--danger);color:#fff}
+  .btn.sm{padding:5px 9px;font-size:12px;border-radius:8px}
+
+  /* Scan input bar */
+  .scan-box{margin-top:12px;background:var(--surface);border:2px solid var(--accent);border-radius:14px;padding:12px;transition:background .18s,border-color .18s}
+  .scan-box.flash-ok{background:#14532d;border-color:#4ade80}
+  .scan-box.flash-new{background:#78350f;border-color:#fbbf24}
+  .scan-box.flash-out{background:#450a0a;border-color:#f87171}
+  .scan-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  .mode-pill{display:inline-flex;border-radius:10px;overflow:hidden;border:1px solid var(--edge)}
+  .mode-pill button{border:0;background:var(--surface2);color:var(--muted);padding:6px 12px;font-size:13px;font-weight:700;cursor:pointer}
+  .mode-pill button.active.in{background:var(--accent-dark);color:#fff}
+  .mode-pill button.active.out{background:#991b1b;color:#fff}
+  .lock-lbl{margin-left:auto;font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+  .scan-row{display:flex;gap:8px}
+  #scanInput{flex:1;min-width:0;background:var(--surface2);color:#fff;border:1px solid var(--edge);border-radius:10px;padding:12px 14px;font-size:20px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.04em;outline:none}
+  #scanInput:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(34,197,94,.25)}
+  .status-line{margin-top:8px;font-size:13px;color:var(--muted);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .status-line b{color:var(--ink)}
+
+  /* Phone camera viewfinder */
+  .cam-wrap{margin-top:10px;display:none;position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--edge);background:#000}
+  .cam-wrap.open{display:block}
+  .cam-wrap video{width:100%;max-height:240px;object-fit:cover;display:block}
+  .cam-laser{position:absolute;left:10%;right:10%;top:50%;height:2px;background:#ef4444;box-shadow:0 0 10px #ef4444;pointer-events:none}
+  .cam-badge{position:absolute;top:8px;left:8px;background:rgba(15,23,42,.82);color:#4ade80;font-size:12px;font-weight:700;padding:4px 9px;border-radius:8px}
+
+  /* Summary KPIs */
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+  .kpi{background:var(--surface);border:1px solid var(--edge);border-radius:10px;padding:8px 10px;text-align:center}
+  .kpi .v{font-size:20px;font-weight:800;color:#fff}
+  .kpi .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+
+  /* Live Scanned List */
+  .list-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0 8px;flex-wrap:wrap}
+  .list-head h2{margin:0;font-size:15px}
+  .items{display:flex;flex-direction:column;gap:8px}
+  .item{background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:10px 12px;display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+  .item.unknown{border-color:var(--warn);background:#1f1a10}
+  .item-main{display:flex;flex-direction:column;gap:4px;min-width:0}
+  .item-code{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted)}
+  .item-name{font-size:16px;font-weight:700;color:#fff;word-break:break-word}
+  .item-edit{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+  .item-edit input{background:var(--surface2);color:#fff;border:1px solid var(--edge);border-radius:8px;padding:6px 8px;font-size:13px}
+  .item-edit input.nm{flex:1;min-width:140px}
+  .item-edit input.gr{width:76px}
+  .qty-ctrl{display:flex;align-items:center;gap:6px}
+  .qty-ctrl button{width:32px;height:32px;border-radius:8px;border:1px solid var(--edge);background:var(--surface2);color:#fff;font-size:17px;font-weight:700;cursor:pointer}
+  .qty-ctrl .q{min-width:28px;text-align:center;font-size:17px;font-weight:800}
+
+  /* Sticky Bottom Action Bar */
+  .dock{position:fixed;left:0;right:0;bottom:0;background:rgba(15,23,42,.95);backdrop-filter:blur(8px);border-top:1px solid var(--edge);padding:10px 14px;display:flex;justify-content:center}
+  .dock-in{width:100%;max-width:780px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+
+  .empty{text-align:center;padding:28px 16px;color:var(--muted);border:1px dashed var(--edge);border-radius:12px}
+  .toast{position:fixed;top:14px;right:14px;background:#0f172a;border:1px solid var(--accent);color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;font-weight:600;box-shadow:0 10px 25px rgba(0,0,0,.45);z-index:999;display:none}
+  .toast.show{display:block}
+  @media (max-width:520px){
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    #scanInput{font-size:17px;padding:10px 11px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>📦 Continuous Pantry Scanner <span class="badge">USB HID + Phone Cam</span></h1>
+    <div class="hdr-acts">
+      <button type="button" class="btn sm" id="soundBtn" title="Toggle scan beep">🔊 Beep On</button>
+      <button type="button" class="btn sm blue" id="camBtn">📷 Phone Camera</button>
+      <a class="btn sm" href="./index.html">← FoodCraft</a>
+    </div>
+  </header>
+
+  <section class="scan-box" id="scanBox">
+    <div class="scan-top">
+      <div class="mode-pill" role="group" aria-label="Scan direction">
+        <button type="button" id="modeIn" class="active in">+ Check-In (Stock)</button>
+        <button type="button" id="modeOut">− Check-Out (Used)</button>
+      </div>
+      <label class="lock-lbl" title="Automatically refocus the barcode box after clicks so USB scanners never miss a scan">
+        <input type="checkbox" id="focusLock" checked> Focus Lock (USB)
+      </label>
+    </div>
+
+    <div class="scan-row">
+      <input id="scanInput" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+             placeholder="Scan barcode + CR (Enter)…" autofocus>
+      <button type="button" class="btn pri" id="addBtn">Add</button>
+    </div>
+
+    <div class="status-line">
+      <span id="statusMsg">Ready — point USB scanner or phone camera at any can or box.</span>
+      <span id="lastScan"></span>
+    </div>
+
+    <div class="cam-wrap" id="camWrap">
+      <video id="camVideo" playsinline muted></video>
+      <div class="cam-laser"></div>
+      <div class="cam-badge" id="camBadge">LIVE CONTINUOUS SCAN</div>
+    </div>
+  </section>
+
+  <section class="kpis">
+    <div class="kpi"><div class="v" id="kUnits">0</div><div class="l">Total Cans / Units</div></div>
+    <div class="kpi"><div class="v" id="kUnique">0</div><div class="l">Unique Items</div></div>
+    <div class="kpi"><div class="v" id="kUnknown">0</div><div class="l">Need Label</div></div>
+    <div class="kpi"><div class="v" id="kSaved">0</div><div class="l">Saved UPCs</div></div>
+  </section>
+
+  <div class="list-head">
+    <h2>Live Scan Queue</h2>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button type="button" class="btn sm" id="exportUpcBtn" title="Download your saved UPC dictionary as JSON">⬇ Export UPCs</button>
+      <button type="button" class="btn sm" id="importUpcBtn" title="Load a saved UPC JSON file">⬆ Import UPCs</button>
+      <input type="file" id="importFile" accept="application/json" style="display:none">
+      <button type="button" class="btn sm danger" id="clearBtn">Clear Session</button>
+    </div>
+  </div>
+
+  <div class="items" id="itemList"></div>
+</div>
+
+<div class="dock">
+  <div class="dock-in">
+    <button type="button" class="btn" id="fridgeBtn">🧊 Also Add to Fridge Expiry</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn pri" id="savePantryBtn">💾 Save All to My Pantry</button>
+      <button type="button" class="btn blue" id="cookBtn">🍳 Save &amp; What Can I Make?</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  const UPC_KEY = 'foodcraft-upc-cache-v1';
+  const PANTRY_KEY = 'foodcraft-pantry';
+  const FRIDGE_KEY = 'foodcraft-fridge-v1';
+  const SESSION_KEY = 'foodcraft-scan-session-v1';
+
+  // Common starter pantry staples (users' own labels always override these)
+  const STARTER_UPCS = {
+    '051000012517': { name: 'tomato soup', grams: 305 },
+    '051000012616': { name: 'chicken noodle soup', grams: 305 },
+    '051000012913': { name: 'cream of mushroom soup', grams: 298 },
+    '051000012814': { name: 'cream of chicken soup', grams: 298 },
+    '041196910759': { name: 'diced tomatoes', grams: 411 },
+    '024000163022': { name: 'green beans', grams: 411 },
+    '024000163053': { name: 'sweet corn', grams: 432 },
+    '039400016140': { name: 'black beans', grams: 425 },
+    '039400016164': { name: 'kidney beans', grams: 425 },
+    '039400016188': { name: 'pinto beans', grams: 425 },
+    '039400016317': { name: 'chickpeas', grams: 425 },
+    '048000001958': { name: 'chunk light tuna', grams: 142 },
+    '041331124379': { name: 'black beans', grams: 439 },
+    '076808501094': { name: 'spaghetti pasta', grams: 454 },
+    '076808501124': { name: 'penne pasta', grams: 454 },
+    '011110856050': { name: 'chicken broth', grams: 907 },
+    '011110856067': { name: 'beef broth', grams: 907 },
+    '030000010204': { name: 'rolled oats', grams: 510 },
+    '017400107002': { name: 'white rice', grams: 907 },
+    '051500255162': { name: 'peanut butter', grams: 454 },
+  };
+
+  let soundOn = true;
+  let mode = 'in'; // 'in' (+1) or 'out' (-1)
+  let session = []; // [{ code, name, grams, qty, known, ts }]
+  let upcCache = {};
+  let camStream = null;
+  let camTimer = null;
+  let lastCamHit = { code: '', time: 0 };
+  let audioCtx = null;
+
+  const $ = (id) => document.getElementById(id);
+  const scanInput = $('scanInput');
+  const scanBox = $('scanBox');
+  const statusMsg = $('statusMsg');
+  const lastScan = $('lastScan');
+  const itemList = $('itemList');
+  const focusLock = $('focusLock');
+  const toastEl = $('toast');
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toastEl.classList.remove('show'), 2600);
+  }
+
+  function loadUpcCache() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(UPC_KEY) || '{}');
+      upcCache = Object.assign({}, STARTER_UPCS, saved);
+    } catch {
+      upcCache = Object.assign({}, STARTER_UPCS);
+    }
+  }
+
+  function saveUpcEntry(code, name, grams) {
+    const clean = String(code || '').trim();
+    const nm = String(name || '').trim().toLowerCase();
+    if (!clean || !nm) return;
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(UPC_KEY) || '{}'); } catch {}
+    saved[clean] = { name: nm, grams: Math.max(5, Number(grams) || 400) };
+    try { localStorage.setItem(UPC_KEY, JSON.stringify(saved)); } catch {}
+    upcCache[clean] = saved[clean];
+  }
+
+  function loadSession() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SESSION_KEY) || '[]');
+      if (Array.isArray(raw)) session = raw;
+    } catch { session = []; }
+  }
+
+  function saveSession() {
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch {}
+  }
+
+  function beep(kind) {
+    if (!soundOn) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const tone = (freq, start, dur, type) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type || 'sine';
+        osc.frequency.setValueAtTime(freq, now + start);
+        gain.gain.setValueAtTime(0.16, now + start);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + start);
+        osc.stop(now + start + dur);
+      };
+      if (kind === 'ok') {
+        tone(880, 0, 0.08, 'sine');
+        tone(1320, 0.08, 0.1, 'sine');
+      } else if (kind === 'new') {
+        tone(520, 0, 0.09, 'triangle');
+        tone(660, 0.1, 0.12, 'triangle');
+      } else {
+        tone(420, 0, 0.12, 'sawtooth');
+      }
+    } catch {}
+    try { if (navigator.vibrate) navigator.vibrate(kind === 'ok' ? 50 : [40, 40, 40]); } catch {}
+  }
+
+  function flash(cls) {
+    scanBox.classList.remove('flash-ok', 'flash-new', 'flash-out');
+    void scanBox.offsetWidth;
+    scanBox.classList.add(cls);
+    clearTimeout(flash._t);
+    flash._t = setTimeout(() => scanBox.classList.remove('flash-ok', 'flash-new', 'flash-out'), 320);
+  }
+
+  function refocus() {
+    if (!focusLock.checked) return;
+    const active = document.activeElement;
+    // Don't steal focus while user is actively typing a label in the list
+    if (active && active !== scanInput && active.tagName === 'INPUT' && active.closest('.item-edit')) return;
+    scanInput.focus({ preventScroll: true });
+  }
+
+  function processCode(raw) {
+    const code = String(raw || '').trim();
+    if (!code) return;
+    const hit = upcCache[code] || null;
+    const delta = mode === 'in' ? 1 : -1;
+    let item = session.find((x) => x.code === code);
+
+    if (item) {
+      item.qty = Math.max(0, item.qty + delta);
+      item.ts = Date.now();
+      // Move most recently scanned to top for instant visual confirmation
+      session = [item, ...session.filter((x) => x !== item)];
+      if (item.qty === 0 && mode === 'out') {
+        session = session.filter((x) => x.code !== code);
+      }
+    } else if (delta > 0) {
+      item = {
+        code,
+        name: hit ? hit.name : '',
+        grams: hit ? hit.grams : 400,
+        qty: 1,
+        known: !!hit,
+        ts: Date.now(),
+      };
+      session.unshift(item);
+    } else {
+      statusMsg.innerHTML = `<b>${code}</b> wasn't in this scan session (Check-Out ignored).`;
+      beep('out');
+      flash('flash-out');
+      return;
+    }
+
+    saveSession();
+    const label = item.name ? item.name : `Unknown UPC (${code})`;
+    if (mode === 'out') {
+      beep('out');
+      flash('flash-out');
+      statusMsg.innerHTML = `Checked out <b>${label}</b> (${item.qty} remaining).`;
+    } else if (item.known) {
+      beep('ok');
+      flash('flash-ok');
+      statusMsg.innerHTML = `Scanned <b>${label}</b> → qty <b>×${item.qty}</b>. Ready for next can!`;
+    } else {
+      beep('new');
+      flash('flash-new');
+      statusMsg.innerHTML = `Queued unknown barcode <b>${code}</b> (×${item.qty}) — keep scanning, or name it below anytime.`;
+    }
+    lastScan.textContent = `Last: ${code} @ ${new Date().toLocaleTimeString()}`;
+    render();
+  }
+
+  function render() {
+    const totalUnits = session.reduce((s, x) => s + x.qty, 0);
+    const unknownCnt = session.filter((x) => !x.name).length;
+    $('kUnits').textContent = String(totalUnits);
+    $('kUnique').textContent = String(session.length);
+    $('kUnknown').textContent = String(unknownCnt);
+    $('kSaved').textContent = String(Object.keys(upcCache).length);
+
+    itemList.textContent = '';
+    if (!session.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'No cans or items scanned yet. Pull the trigger on your USB scanner (sends CR automatically) or tap 📷 Phone Camera above.';
+      itemList.append(empty);
+      return;
+    }
+
+    session.forEach((it) => {
+      const card = document.createElement('div');
+      card.className = 'item' + (it.name ? '' : ' unknown');
+
+      const main = document.createElement('div');
+      main.className = 'item-main';
+      const codeEl = document.createElement('div');
+      codeEl.className = 'item-code';
+      codeEl.textContent = `UPC ${it.code} · ${it.grams}g/unit`;
+      main.append(codeEl);
+
+      if (it.name && !it._editing) {
+        const nm = document.createElement('div');
+        nm.className = 'item-name';
+        nm.textContent = it.name;
+        nm.title = 'Click to rename this UPC';
+        nm.style.cursor = 'pointer';
+        nm.onclick = () => { it._editing = true; render(); };
+        main.append(nm);
+      } else {
+        const ed = document.createElement('div');
+        ed.className = 'item-edit';
+        const nIn = document.createElement('input');
+        nIn.className = 'nm';
+        nIn.placeholder = 'Name this item (e.g. diced tomatoes)';
+        nIn.value = it.name || '';
+        const gIn = document.createElement('input');
+        gIn.className = 'gr';
+        gIn.type = 'number';
+        gIn.title = 'Grams per can/package';
+        gIn.value = String(it.grams || 400);
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'btn sm pri';
+        saveBtn.textContent = 'Save UPC';
+        const commitLabel = () => {
+          const v = nIn.value.trim().toLowerCase();
+          if (!v) return;
+          it.name = v;
+          it.grams = Math.max(5, Number(gIn.value) || 400);
+          it.known = true;
+          delete it._editing;
+          saveUpcEntry(it.code, it.name, it.grams);
+          saveSession();
+          render();
+          showToast(`Remembered UPC ${it.code} as "${it.name}"`);
+          refocus();
+        };
+        saveBtn.onclick = commitLabel;
+        nIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commitLabel(); } });
+        ed.append(nIn, gIn, saveBtn);
+        main.append(ed);
+      }
+
+      const qty = document.createElement('div');
+      qty.className = 'qty-ctrl';
+      const minus = document.createElement('button');
+      minus.type = 'button';
+      minus.textContent = '−';
+      minus.onclick = () => {
+        it.qty -= 1;
+        if (it.qty <= 0) session = session.filter((x) => x !== it);
+        saveSession();
+        render();
+        refocus();
+      };
+      const qSpan = document.createElement('span');
+      qSpan.className = 'q';
+      qSpan.textContent = String(it.qty);
+      const plus = document.createElement('button');
+      plus.type = 'button';
+      plus.textContent = '+';
+      plus.onclick = () => {
+        it.qty += 1;
+        saveSession();
+        render();
+        refocus();
+      };
+      qty.append(minus, qSpan, plus);
+
+      card.append(main, qty);
+      itemList.append(card);
+    });
+  }
+
+  // USB HID / Enter (CR) handling
+  function submitInput() {
+    const val = scanInput.value;
+    scanInput.value = '';
+    if (val.trim()) processCode(val);
+    refocus();
+  }
+
+  scanInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      submitInput();
+    }
+  });
+  $('addBtn').onclick = submitInput;
+
+  // Global keyboard wedge: if focus was lost anywhere on page, catch rapid scanner keystrokes
+  document.addEventListener('keydown', (e) => {
+    const active = document.activeElement;
+    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.length === 1 && /[0-9A-Za-z\-]/.test(e.key)) {
+      scanInput.focus();
+    }
+  });
+
+  // Focus lock on background clicks
+  document.addEventListener('click', (e) => {
+    if (!focusLock.checked) return;
+    if (e.target.closest('.item-edit, button, a, label, input')) return;
+    refocus();
+  });
+
+  // Mode toggle
+  $('modeIn').onclick = () => {
+    mode = 'in';
+    $('modeIn').classList.add('active', 'in');
+    $('modeOut').classList.remove('active', 'out');
+    refocus();
+  };
+  $('modeOut').onclick = () => {
+    mode = 'out';
+    $('modeOut').classList.add('active', 'out');
+    $('modeIn').classList.remove('active', 'in');
+    refocus();
+  };
+
+  // Sound toggle
+  $('soundBtn').onclick = () => {
+    soundOn = !soundOn;
+    $('soundBtn').textContent = soundOn ? '🔊 Beep On' : '🔇 Muted';
+    refocus();
+  };
+
+  // Continuous Phone Camera Scanner
+  function stopCam() {
+    if (camTimer) { clearInterval(camTimer); camTimer = null; }
+    if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
+    $('camWrap').classList.remove('open');
+    $('camBtn').textContent = '📷 Phone Camera';
+  }
+
+  $('camBtn').onclick = async () => {
+    if (camStream) { stopCam(); refocus(); return; }
+    if (!('BarcodeDetector' in window)) {
+      showToast('Phone camera BarcodeDetector requires Chrome/Android (USB scanner works everywhere!).');
+      refocus();
+      return;
+    }
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const vid = $('camVideo');
+      vid.srcObject = camStream;
+      await vid.play();
+      $('camWrap').classList.add('open');
+      $('camBtn').textContent = '⏹ Stop Camera';
+      const detector = new window.BarcodeDetector({ formats: ['upc_a', 'upc_e', 'ean_13', 'ean_8', 'code_128', 'code_39'] });
+      camTimer = setInterval(async () => {
+        try {
+          const hits = await detector.detect(vid);
+          if (!hits || !hits.length) return;
+          const code = String(hits[0].rawValue || '').trim();
+          const now = Date.now();
+          // 1.5s debounce for same barcode so continuous scanning doesn't double-count one can
+          if (code && (code !== lastCamHit.code || now - lastCamHit.time > 1500)) {
+            lastCamHit = { code, time: now };
+            processCode(code);
+          }
+        } catch {}
+      }, 280);
+    } catch (err) {
+      showToast('Camera unavailable: ' + err.message);
+      stopCam();
+    }
+  };
+
+  // Save to FoodCraft Pantry
+  function saveToPantry(andOpenRecipes) {
+    const named = session.filter((x) => x.name && x.qty > 0);
+    if (!named.length) {
+      showToast('Name at least one scanned item first.');
+      return;
+    }
+    let cur = [];
+    try { cur = JSON.parse(localStorage.getItem(PANTRY_KEY) || '[]'); } catch { cur = []; }
+    if (!Array.isArray(cur)) cur = [];
+    const merged = [...new Set([...cur, ...named.map((x) => x.name.toLowerCase())])];
+    try { localStorage.setItem(PANTRY_KEY, JSON.stringify(merged)); } catch {}
+    showToast(`Saved ${named.length} item(s) to My Pantry (${merged.length} total).`);
+    if (andOpenRecipes) {
+      window.location.href = './index.html#ideas';
+    }
+  }
+
+  $('savePantryBtn').onclick = () => saveToPantry(false);
+  $('cookBtn').onclick = () => saveToPantry(true);
+
+  $('fridgeBtn').onclick = () => {
+    const named = session.filter((x) => x.name && x.qty > 0);
+    if (!named.length) { showToast('Scan & name items first.'); return; }
+    let cur = [];
+    try { cur = JSON.parse(localStorage.getItem(FRIDGE_KEY) || '[]'); } catch { cur = []; }
+    const exp = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    named.forEach((x) => cur.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: x.name, expires: exp }));
+    try { localStorage.setItem(FRIDGE_KEY, JSON.stringify(cur)); } catch {}
+    showToast(`Added ${named.length} item(s) to Fridge Expiry Tracker.`);
+  };
+
+  $('clearBtn').onclick = () => {
+    if (!session.length) return;
+    session = [];
+    saveSession();
+    render();
+    showToast('Scan session cleared.');
+    refocus();
+  };
+
+  // Export / Import personal UPC dictionary
+  $('exportUpcBtn').onclick = () => {
+    const blob = new Blob([JSON.stringify(upcCache, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'foodcraft-upc-library.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  $('importUpcBtn').onclick = () => $('importFile').click();
+  $('importFile').onchange = () => {
+    const f = $('importFile').files && $('importFile').files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const obj = JSON.parse(String(r.result || '{}'));
+        let cur = {};
+        try { cur = JSON.parse(localStorage.getItem(UPC_KEY) || '{}'); } catch {}
+        const merged = Object.assign({}, cur, obj);
+        localStorage.setItem(UPC_KEY, JSON.stringify(merged));
+        loadUpcCache();
+        render();
+        showToast(`Imported ${Object.keys(obj).length} UPCs.`);
+      } catch (err) {
+        showToast('Invalid JSON file.');
+      }
+    };
+    r.readAsText(f);
+  };
+
+  window.addEventListener('beforeunload', stopCam);
+
+  loadUpcCache();
+  loadSession();
+  render();
+  refocus();
+})();
+</script>
+</body>
+</html>

@@ -363,7 +363,10 @@
         upcRow.append(codeIn, btn('Lookup / Save UPC', '', () => lookup(codeIn.value)));
         const camRow = mk('div', 'fcp-row');
         camRow.style.marginTop = '8px';
-        camRow.append(startCamBtn);
+        camRow.append(
+          startCamBtn,
+          btn('⚡ Full-Screen Continuous Scanner (USB + Phone)', '', () => window.open('./scan.html', '_blank')),
+        );
         body.append(
           mk('div', 'fcp-note', 'Point your phone camera at any grocery barcode (or type the UPC). Every product you label is remembered locally forever.'),
           upcRow,
