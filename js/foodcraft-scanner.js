@@ -276,23 +276,26 @@
         pBtns.append(
           fileIn,
           btn('📷 Take / Choose Food Photo', 'fca-btn-primary', () => fileIn.click()),
-          photoDataUrl
-            ? btn('✨ Analyze with Local Vision', '', async () => {
-                visionStatus = `Sending photo to ${cfg.url} (${cfg.model})…`;
-                draw();
-                try {
-                  const b64 = photoDataUrl.split(',')[1] || '';
-                  const found = await runLocalVision(b64, cfg);
-                  found.forEach((x) => addDetected(x.name, x.grams, 0));
-                  visionStatus = `Local Vision found ${found.length} item(s) — USDA calories calculated below!`;
-                } catch (err) {
-                  visionStatus = `Local Vision unreachable (${err.message}). Use quick-tag chips below — works 100% offline!`;
-                }
-                draw();
-              })
-            : null,
         );
-        drop.append(pBtns, visionStatus ? mk('div', 'fcp-note', visionStatus) : null);
+        if (photoDataUrl) {
+          pBtns.append(
+            btn('✨ Analyze with Local Vision', '', async () => {
+              visionStatus = `Sending photo to ${cfg.url} (${cfg.model})…`;
+              draw();
+              try {
+                const b64 = photoDataUrl.split(',')[1] || '';
+                const found = await runLocalVision(b64, cfg);
+                found.forEach((x) => addDetected(x.name, x.grams, 0));
+                visionStatus = `Local Vision found ${found.length} item(s) — USDA calories calculated below!`;
+              } catch (err) {
+                visionStatus = `Local Vision unreachable (${err.message}). Use quick-tag chips below — works 100% offline!`;
+              }
+              draw();
+            }),
+          );
+        }
+        drop.append(pBtns);
+        if (visionStatus) drop.append(mk('div', 'fcp-note', visionStatus));
 
         // Fast Offline Tap-to-Tag chips (works even when Ollama is off!)
         const quickRow = mk('div', 'fcm-goals');
@@ -371,6 +374,8 @@
         // Receipt tab
         const ta = mk('textarea', 'fca-input');
         ta.rows = 7;
+        ta.style.width = '100%';
+        ta.style.boxSizing = 'border-box';
         ta.placeholder = 'Paste grocery receipt lines here (abbreviations auto-expanded!):\n\nORG BABY SPINACH 5OZ   3.99\nCHKN BRST BNLS 1.5LB   8.49\nGRD TRKY 93% 1.25LB    6.25\nAVCDOS 3CT             4.50\nGV WHL MLK 1GAL        3.48';
         const rRow = mk('div', 'fcp-row');
         rRow.style.marginTop = '8px';
@@ -409,8 +414,8 @@
             mk('span', 'fcn-pill', `Carbs ${p.carbs}g`),
             mk('span', 'fcn-pill', `Fat ${p.fat}g`),
             mk('span', 'fcn-pill', `Sodium ${p.sodium}mg`),
-            receiptTotal > 0 ? mk('span', 'fcn-pill', `Receipt $${receiptTotal.toFixed(2)}`) : null,
           );
+          if (receiptTotal > 0) pills.append(mk('span', 'fcn-pill', `Receipt $${receiptTotal.toFixed(2)}`));
           invBox.append(pills);
         }
 
@@ -438,10 +443,10 @@
           btn('🍳 Add to Pantry & Find Recipes', 'fca-btn-primary', () => sendToPantry(true)),
           btn('+ Add to Pantry', '', () => sendToPantry(false)),
           btn('🧊 Add to Fridge Expiry', '', sendToFridge),
-          receiptTotal > 0
-            ? btn(`💰 Log $${receiptTotal.toFixed(2)} in MoneyCraft`, 'fca-btn-sm', () => window.open('/craft/moneycraft/#/transactions?new=1', '_blank'))
-            : null,
         );
+        if (receiptTotal > 0) {
+          foot.append(btn(`💰 Log $${receiptTotal.toFixed(2)} in MoneyCraft`, 'fca-btn-sm', () => window.open('/craft/moneycraft/#/transactions?new=1', '_blank')));
+        }
       }
       foot.append(mk('span', 'grow'), btn('Close', '', close));
 
