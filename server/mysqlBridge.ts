@@ -70,7 +70,7 @@ export const DEPLOY_SCRIPTS: DeployScriptDescriptor[] = [
     relativePath: 'docker-compose.yml',
     category: 'docker',
     title: 'Docker Compose — SQLite (QNAP & Proxmox)',
-    description: 'Single-container x86_64 stack pre-configured for 192.168.43.8 with persistent volume mapping.',
+    description: 'Single-container x86_64 stack pre-configured for 192.168.1.8 with persistent volume mapping.',
     contentType: 'text/yaml; charset=utf-8',
   },
   {
@@ -79,7 +79,7 @@ export const DEPLOY_SCRIPTS: DeployScriptDescriptor[] = [
     relativePath: path.join('deploy', 'docker-compose.mysql.yml'),
     category: 'docker',
     title: 'Docker Compose — External MySQL / MariaDB',
-    description: 'Connects FoodCraft Docker container to your existing MySQL/MariaDB server on 192.168.43.8:3306.',
+    description: 'Connects FoodCraft Docker container to your existing MySQL/MariaDB server on 192.168.1.8:3306.',
     contentType: 'text/yaml; charset=utf-8',
   },
   {
@@ -111,10 +111,10 @@ export const DEPLOY_SCRIPTS: DeployScriptDescriptor[] = [
   },
   {
     id: 'www-reverse-proxy',
-    filename: 'reverse-proxy-192.168.43.8.conf',
-    relativePath: path.join('deploy', 'www', 'reverse-proxy-192.168.43.8.conf'),
+    filename: 'reverse-proxy-example.conf',
+    relativePath: path.join('deploy', 'www', 'reverse-proxy-example.conf'),
     category: 'docker',
-    title: 'Apache / Nginx WWW Reverse Proxy (192.168.43.8)',
+    title: 'Apache / Nginx WWW Reverse Proxy (192.168.1.8)',
     description: 'Proxies your existing www web server (port 80/443) to FoodCraft on port 3000 instead of serving raw .tsx source.',
     contentType: 'text/plain; charset=utf-8',
   },
@@ -164,7 +164,7 @@ export function validateMysqlInput(raw: Partial<MysqlConnectionInput>): MysqlCon
   const password = typeof raw.password === 'string' ? raw.password : '';
 
   if (!host || host.length > 253) {
-    throw new Error('MySQL/MariaDB host is required (e.g. 192.168.43.8 or localhost).');
+    throw new Error('MySQL/MariaDB host is required (e.g. 192.168.1.8 or localhost).');
   }
   const lowerHost = host.toLowerCase();
   if (
@@ -483,7 +483,7 @@ export function detectRuntimeEnvironment(storagePaths: ResolvedStoragePaths, por
     lanIps,
     dbEngine,
     mysql: {
-      host: process.env.MYSQL_HOST || '192.168.43.8',
+      host: process.env.MYSQL_HOST || 'localhost',
       port: Number(process.env.MYSQL_PORT || 3306),
       database: process.env.MYSQL_DATABASE || 'foodcraft',
       user: process.env.MYSQL_USER || 'foodcraft',

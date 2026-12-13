@@ -2,7 +2,7 @@
 -- FoodCraft MySQL 8.0+ / MariaDB 10.6+ Production Schema
 -- ============================================================================
 -- Character set: utf8mb4 / InnoDB (full Unicode + culinary symbols + FULLTEXT)
--- Run this against your `foodcraft` database (e.g., on 192.168.43.8:3306)
+-- Run this against your `foodcraft` database (e.g., on 192.168.1.8:3306)
 -- either manually via mysql/mariadb CLI, phpMyAdmin, or directly from the
 -- FoodCraft UI under: Import & SQL -> Server, Docker & MySQL -> Initialize Schema.
 -- ============================================================================

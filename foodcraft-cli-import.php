@@ -15,7 +15,7 @@
  *   2. Run directly via SSH / Terminal / Windows CMD:
  *        php foodcraft-cli-import.php --file=./data/imports/RecipeNLG_dataset.csv --turbo
  *        php foodcraft-cli-import.php --file=./data/imports/RecipeNLG_dataset.csv --start-row=250000 --visibility=private --turbo
- *        php foodcraft-cli-import.php --file=C:\Recipes\recipes.csv --config=\\192.168.43.8\Web\craft\foodcraft\foodcraft.config.php --turbo
+ *        php foodcraft-cli-import.php --file=C:\Recipes\recipes.csv --config=\\192.168.1.8\Web\craft\foodcraft\foodcraft.config.php --turbo
  * ============================================================================
  */
 
@@ -92,7 +92,7 @@ if (!is_array($cfgLoaded)) {
     exit(1);
 }
 
-$dbHost = trim((string)($cfgLoaded['host'] ?? '192.168.43.8'));
+$dbHost = trim((string)($cfgLoaded['host'] ?? 'localhost'));
 $dbPort = (int)($cfgLoaded['port'] ?? 3307);
 $dbName = trim((string)($cfgLoaded['database'] ?? 'foodcraft'));
 $dbUser = trim((string)($cfgLoaded['user'] ?? 'foodcraft'));

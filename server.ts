@@ -561,7 +561,7 @@ async function startServer() {
     try {
       parsed = new URL(trimmed);
     } catch {
-      return { ok: false, error: 'Enter a valid http:// or https:// URL (e.g. http://192.168.43.8:11434).' };
+      return { ok: false, error: 'Enter a valid http:// or https:// URL (e.g. http://192.168.1.8:11434).' };
     }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return { ok: false, error: 'Only http:// and https:// URLs are allowed.' };
@@ -3369,7 +3369,7 @@ async function startServer() {
     const hostHeader = String(req.headers.host || `localhost:${PORT}`).replace(/[^a-zA-Z0-9.:-]/g, '');
     const proto = req.protocol === 'https' ? 'https' : 'http';
     const baseUrl = `${proto}://${hostHeader}`;
-    const dbHost = String(process.env.MYSQL_HOST || '192.168.43.8').replace(/[^a-zA-Z0-9._-]/g, '');
+    const dbHost = String(process.env.MYSQL_HOST || 'localhost').replace(/[^a-zA-Z0-9._-]/g, '');
     const dbPort = Number(process.env.MYSQL_PORT || 3307) || 3307;
     const dbName = String(process.env.MYSQL_DATABASE || 'foodcraft').replace(/[^a-zA-Z0-9_]/g, '');
     const dbUser = String(process.env.MYSQL_USER || 'foodcraft').replace(/[^a-zA-Z0-9._-]/g, '');

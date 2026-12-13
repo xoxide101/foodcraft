@@ -53,7 +53,7 @@ function api_require_lan(): void {
     $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
     if (!api_is_private_ip($ip)) {
         api_json([
-            'error' => 'For security, this server setup action only accepts local network (LAN) connections. Open FoodCraft via your local LAN IP (for example http://192.168.43.8/craft/foodcraft/).',
+            'error' => 'For security, this server setup action only accepts local network (LAN) connections. Open FoodCraft via your local LAN IP (for example http://192.168.1.8/craft/foodcraft/).',
         ], 403);
     }
 }
@@ -66,7 +66,7 @@ function api_load_config(): array {
             return [
                 'found' => true,
                 'sourceFile' => 'foodcraft.config.php',
-                'host' => trim((string)($loaded['host'] ?? '192.168.43.8')),
+                'host' => trim((string)($loaded['host'] ?? 'localhost')),
                 'port' => (int)($loaded['port'] ?? 3307),
                 'database' => trim((string)($loaded['database'] ?? 'foodcraft')),
                 'user' => trim((string)($loaded['user'] ?? 'foodcraft')),
@@ -98,7 +98,7 @@ function api_load_config(): array {
                 return [
                     'found' => true,
                     'sourceFile' => '.env',
-                    'host' => trim((string)($env['MYSQL_HOST'] ?? '192.168.43.8')),
+                    'host' => trim((string)($env['MYSQL_HOST'] ?? 'localhost')),
                     'port' => (int)($env['MYSQL_PORT'] ?? 3307),
                     'database' => trim((string)($env['MYSQL_DATABASE'] ?? 'foodcraft')),
                     'user' => trim((string)($env['MYSQL_USER'] ?? 'foodcraft')),
@@ -112,7 +112,7 @@ function api_load_config(): array {
     return [
         'found' => false,
         'sourceFile' => null,
-        'host' => '192.168.43.8',
+        'host' => 'localhost',
         'port' => 3307,
         'database' => 'foodcraft',
         'user' => 'foodcraft',
@@ -4982,7 +4982,7 @@ if ($route === '/api/deploy/environment' && $method === 'GET') {
         ['id' => 'mysql-schema', 'filename' => 'schema.mysql.sql', 'relativePath' => 'db/schema.mysql.sql', 'category' => 'mysql', 'title' => 'MySQL / MariaDB Full Schema SQL', 'description' => 'Creates all 11 InnoDB utf8mb4 tables.', 'downloadUrl' => '/api/deploy/script/mysql-schema'],
         ['id' => 'mysql-create-db', 'filename' => 'create-database.sql', 'relativePath' => 'deploy/mysql/create-database.sql', 'category' => 'mysql', 'title' => 'MySQL / MariaDB User & DB Setup SQL', 'description' => 'Least-privilege user grants for localhost, LAN, and Docker.', 'downloadUrl' => '/api/deploy/script/mysql-create-db'],
         ['id' => 'docker-compose', 'filename' => 'docker-compose.yml', 'relativePath' => 'docker-compose.yml', 'category' => 'docker', 'title' => 'Docker Compose (SQLite / MariaDB)', 'description' => 'Single-container x86_64 stack with ./data volume.', 'downloadUrl' => '/api/deploy/script/docker-compose'],
-        ['id' => 'docker-compose-mysql', 'filename' => 'docker-compose.mysql.yml', 'relativePath' => 'deploy/docker-compose.mysql.yml', 'category' => 'docker', 'title' => 'Docker Compose — External MariaDB', 'description' => 'Connects Docker container to 192.168.43.8:3307.', 'downloadUrl' => '/api/deploy/script/docker-compose-mysql'],
+        ['id' => 'docker-compose-mysql', 'filename' => 'docker-compose.mysql.yml', 'relativePath' => 'deploy/docker-compose.mysql.yml', 'category' => 'docker', 'title' => 'Docker Compose — External MariaDB', 'description' => 'Connects Docker container to 192.168.1.8:3307.', 'downloadUrl' => '/api/deploy/script/docker-compose-mysql'],
         ['id' => 'proxmox-lxc', 'filename' => 'install-proxmox-lxc.sh', 'relativePath' => 'deploy/proxmox/install-proxmox-lxc.sh', 'category' => 'proxmox', 'title' => 'Proxmox VE LXC Installer', 'description' => 'Automated Debian/Ubuntu LXC setup script.', 'downloadUrl' => '/api/deploy/script/proxmox-lxc'],
         ['id' => 'start-windows', 'filename' => 'start-windows.bat', 'relativePath' => 'start-windows.bat', 'category' => 'no-docker', 'title' => 'Windows Direct Launcher (No Docker)', 'description' => 'Double-click launcher for Windows.', 'downloadUrl' => '/api/deploy/script/start-windows'],
         ['id' => 'start-linux', 'filename' => 'start-linux.sh', 'relativePath' => 'start-linux.sh', 'category' => 'no-docker', 'title' => 'Linux / QNAP Direct Launcher (No Docker)', 'description' => 'Runs Node directly out of the app directory.', 'downloadUrl' => '/api/deploy/script/start-linux'],
@@ -5005,7 +5005,7 @@ if ($route === '/api/deploy/environment' && $method === 'GET') {
         'runningInDocker' => false,
         'runningInCloudPreview' => false,
         'runtimeMode' => 'local_direct',
-        'lanIps' => [$_SERVER['SERVER_ADDR'] ?? '192.168.43.8'],
+        'lanIps' => [$_SERVER['SERVER_ADDR'] ?? 'localhost'],
         'dbEngine' => 'mysql',
         'mysql' => [
             'host' => $activeHost,

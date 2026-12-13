@@ -54,14 +54,14 @@ export const ServerDeployPanel: React.FC<ServerDeployPanelProps> = ({
 
   // Interactive self-hosting & DB configuration fields
   const [preset, setPreset] = useState<TargetPreset>('local_windows');
-  const [serverHost, setServerHost] = useState('192.168.43.8');
+  const [serverHost, setServerHost] = useState('192.168.1.8');
   const [httpPort, setHttpPort] = useState('3000');
   const [dataDir, setDataDir] = useState('./data');
   const [hostVolumeDir, setHostVolumeDir] = useState('./data');
   const [dbEngine, setDbEngine] = useState<'sqlite' | 'mysql'>('sqlite');
 
   // MySQL / MariaDB connection fields
-  const [mysqlHost, setMysqlHost] = useState('192.168.43.8');
+  const [mysqlHost, setMysqlHost] = useState('192.168.1.8');
   const [mysqlPort, setMysqlPort] = useState('3307');
   const [mysqlDatabase, setMysqlDatabase] = useState('foodcraft');
   const [mysqlUser, setMysqlUser] = useState('foodcraft');
@@ -121,22 +121,22 @@ export const ServerDeployPanel: React.FC<ServerDeployPanelProps> = ({
       setDataDir('./data');
       setDbEngine('sqlite');
     } else if (next === 'qnap_docker') {
-      setServerHost('192.168.43.8');
+      setServerHost('192.168.1.8');
       setHttpPort('3000');
       setHostVolumeDir('/share/Container/foodcraft/data');
       setDataDir('/app/data');
       setDbEngine('sqlite');
     } else if (next === 'proxmox_lxc') {
-      setServerHost('192.168.43.8');
+      setServerHost('192.168.1.8');
       setHttpPort('3000');
       setDataDir('/opt/foodcraft/data');
       setDbEngine('sqlite');
     } else if (next === 'mysql_server') {
-      setServerHost('192.168.43.8');
+      setServerHost('192.168.1.8');
       setHttpPort('3000');
       setHostVolumeDir('/opt/foodcraft/data');
       setDbEngine('mysql');
-      setMysqlHost('192.168.43.8');
+      setMysqlHost('192.168.1.8');
       setMysqlPort('3306');
       setMysqlDatabase('foodcraft');
       setMysqlUser('foodcraft');
@@ -164,7 +164,7 @@ export const ServerDeployPanel: React.FC<ServerDeployPanelProps> = ({
       '',
       '# Database Engine ("sqlite" for zero-setup built-in DB, or "mysql" for MySQL/MariaDB)',
       `DB_ENGINE="${dbEngine}"`,
-      `MYSQL_HOST="${mysqlHost.trim() || '192.168.43.8'}"`,
+      `MYSQL_HOST="${mysqlHost.trim() || '192.168.1.8'}"`,
       `MYSQL_PORT="${Number(mysqlPort) || 3306}"`,
       `MYSQL_DATABASE="${mysqlDatabase.trim() || 'foodcraft'}"`,
       `MYSQL_USER="${mysqlUser.trim() || 'foodcraft'}"`,
@@ -182,7 +182,7 @@ export const ServerDeployPanel: React.FC<ServerDeployPanelProps> = ({
       dbEngine === 'mysql'
         ? [
             `      DB_ENGINE: mysql`,
-            `      MYSQL_HOST: ${mysqlHost.trim() || '192.168.43.8'}`,
+            `      MYSQL_HOST: ${mysqlHost.trim() || '192.168.1.8'}`,
             `      MYSQL_PORT: ${Number(mysqlPort) || 3306}`,
             `      MYSQL_DATABASE: ${mysqlDatabase.trim() || 'foodcraft'}`,
             `      MYSQL_USER: ${mysqlUser.trim() || 'foodcraft'}`,
@@ -240,12 +240,12 @@ sudo bash deploy/proxmox/install-proxmox-lxc.sh
 sudo systemctl status foodcraft
 # Open ${appUrl}`;
     }
-    return `# MySQL 8 / MariaDB 10.6+ Setup on ${mysqlHost.trim() || '192.168.43.8'}:${Number(mysqlPort) || 3306}
+    return `# MySQL 8 / MariaDB 10.6+ Setup on ${mysqlHost.trim() || '192.168.1.8'}:${Number(mysqlPort) || 3306}
 # 1. Create database & least-privilege user (edit password inside create-database.sql first):
-mysql -h ${mysqlHost.trim() || '192.168.43.8'} -P ${Number(mysqlPort) || 3306} -u root -p < deploy/mysql/create-database.sql
+mysql -h ${mysqlHost.trim() || '192.168.1.8'} -P ${Number(mysqlPort) || 3306} -u root -p < deploy/mysql/create-database.sql
 
 # 2. Load FoodCraft schema (or click "Initialize Schema" button above):
-mysql -h ${mysqlHost.trim() || '192.168.43.8'} -P ${Number(mysqlPort) || 3306} -u ${mysqlUser.trim() || 'foodcraft'} -p ${mysqlDatabase.trim() || 'foodcraft'} < db/schema.mysql.sql
+mysql -h ${mysqlHost.trim() || '192.168.1.8'} -P ${Number(mysqlPort) || 3306} -u ${mysqlUser.trim() || 'foodcraft'} -p ${mysqlDatabase.trim() || 'foodcraft'} < db/schema.mysql.sql
 
 # 3. Start FoodCraft Docker container pointing to your MySQL/MariaDB server:
 docker compose -f deploy/docker-compose.mysql.yml up -d --build`;
@@ -464,7 +464,7 @@ docker compose -f deploy/docker-compose.mysql.yml up -d --build`;
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                 <div>
                   <span className="font-semibold">Running inside temporary cloud preview:</span>{' '}
-                  This preview resets when idle and cannot reach your private LAN IP (<span className="font-mono">192.168.43.8</span>).
+                  This preview resets when idle and cannot reach your private LAN IP (<span className="font-mono">192.168.1.8</span>).
                   Download the ready-to-use scripts below to run FoodCraft persistently on your Windows PC (no Docker)
                   or on your QNAP / Proxmox host where it can directly access local disks and your MySQL/MariaDB server.
                 </div>
@@ -479,7 +479,7 @@ docker compose -f deploy/docker-compose.mysql.yml up -d --build`;
         <div>
           <h3 className="text-sm font-semibold text-ink">1. Choose Deployment Mode &amp; Server Fields</h3>
           <p className="mt-0.5 text-xs text-muted">
-            Select a preset to pre-fill paths for Windows no-Docker, QNAP/Proxmox Docker (<span className="font-mono">192.168.43.8</span>),
+            Select a preset to pre-fill paths for Windows no-Docker, QNAP/Proxmox Docker (<span className="font-mono">192.168.1.8</span>),
             Proxmox LXC, or MySQL/MariaDB, then customize any field.
           </p>
         </div>
@@ -495,7 +495,7 @@ docker compose -f deploy/docker-compose.mysql.yml up -d --build`;
             {
               id: 'qnap_docker' as TargetPreset,
               label: 'QNAP / Proxmox Docker',
-              sub: 'linux/amd64 container · 192.168.43.8',
+              sub: 'linux/amd64 container · 192.168.1.8',
               icon: Container,
             },
             {
@@ -507,7 +507,7 @@ docker compose -f deploy/docker-compose.mysql.yml up -d --build`;
             {
               id: 'mysql_server' as TargetPreset,
               label: 'MySQL / MariaDB Server',
-              sub: 'Existing DB on 192.168.43.8:3306',
+              sub: 'Existing DB on 192.168.1.8:3306',
               icon: Database,
             },
           ].map((item) => {
@@ -542,7 +542,7 @@ docker compose -f deploy/docker-compose.mysql.yml up -d --build`;
               type="text"
               value={serverHost}
               onChange={(e) => setServerHost(e.target.value)}
-              placeholder="192.168.43.8 or localhost"
+              placeholder="192.168.1.8 or localhost"
               className="mt-1 w-full rounded-lg border border-edge bg-subtle px-3 py-2 font-mono text-xs text-ink focus:border-accent focus:bg-surface focus:outline-none"
             />
           </div>
@@ -691,7 +691,7 @@ docker compose -f deploy/docker-compose.mysql.yml up -d --build`;
                 MySQL / MariaDB Server Settings &amp; Live Tools
               </h4>
               <p className="mt-0.5 text-[11px] text-muted">
-                Test connectivity to your MySQL/MariaDB server on <span className="font-mono">192.168.43.8</span>, initialize all 11
+                Test connectivity to your MySQL/MariaDB server on <span className="font-mono">192.168.1.8</span>, initialize all 11
                 tables, or stream a MariaDB-compatible <span className="font-mono">.sql</span> export. Passwords are used only for the
                 live request and are never written into downloaded <span className="font-mono">.env</span> files.
               </p>
@@ -714,7 +714,7 @@ docker compose -f deploy/docker-compose.mysql.yml up -d --build`;
                 type="text"
                 value={mysqlHost}
                 onChange={(e) => setMysqlHost(e.target.value)}
-                placeholder="192.168.43.8"
+                placeholder="192.168.1.8"
                 className="mt-1 w-full rounded-lg border border-edge bg-surface px-2.5 py-1.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
               />
             </div>
@@ -958,7 +958,7 @@ docker compose -f deploy/docker-compose.mysql.yml up -d --build`;
             },
             {
               key: 'docker' as const,
-              heading: 'QNAP Container Station & Proxmox Docker (linux/amd64 · 192.168.43.8)',
+              heading: 'QNAP Container Station & Proxmox Docker (linux/amd64 · 192.168.1.8)',
               icon: Container,
             },
             {

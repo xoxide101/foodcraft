@@ -1607,7 +1607,7 @@ export function LocalImportUploadView({
               <span className="font-mono font-semibold text-accent-text break-all">
                 {storage.dbLabel ||
                   (storage.dbEngine === 'mysql'
-                    ? `MariaDB / MySQL · ${storage.dbDatabase || 'foodcraft'} (${storage.dbHost || '192.168.43.8'}:${storage.dbPort || 3307})`
+                    ? `MariaDB / MySQL · ${storage.dbDatabase || 'foodcraft'} (${storage.dbHost || '192.168.1.8'}:${storage.dbPort || 3307})`
                     : `SQLite (${storage.walMode.toUpperCase()} + FTS5) · ${storage.dbPath}`)}
               </span>
             </div>
@@ -1888,7 +1888,7 @@ export function LocalImportUploadView({
                     title={storage.dbLabel || storage.dbPath}
                   >
                     {storage.dbEngine === 'mysql'
-                      ? `${storage.dbHost || '192.168.43.8'}:${storage.dbPort || 3307}/${storage.dbDatabase || 'foodcraft'}`
+                      ? `${storage.dbHost || '192.168.1.8'}:${storage.dbPort || 3307}/${storage.dbDatabase || 'foodcraft'}`
                       : storage.dbPath}
                   </div>
                 </div>

@@ -644,7 +644,7 @@ export function WorkspaceSetupView({
                   type="text"
                   value={aiConfig.ollamaUrl}
                   onChange={(e) => setAiConfig((p) => ({ ...p, ollamaUrl: e.target.value }))}
-                  placeholder="http://192.168.43.8:11434"
+                  placeholder="http://192.168.1.8:11434"
                   className="mt-1 w-full rounded-md border border-edge bg-surface px-3 py-1.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
                 />
               </div>
@@ -702,7 +702,7 @@ export function WorkspaceSetupView({
                   type="text"
                   value={aiConfig.llamaCppUrl}
                   onChange={(e) => setAiConfig((p) => ({ ...p, llamaCppUrl: e.target.value }))}
-                  placeholder="http://192.168.43.8:8080"
+                  placeholder="http://192.168.1.8:8080"
                   className="mt-1 w-full rounded-md border border-edge bg-surface px-3 py-1.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
                 />
               </div>

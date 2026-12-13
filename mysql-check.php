@@ -59,7 +59,7 @@ if (!fc_is_private_ip($remoteIp)) {
         'ok' => false,
         'lanRequired' => true,
         'remoteIp' => $remoteIp,
-        'error' => 'For security, FoodCraft server setup and database access only accept local network connections. Open FoodCraft using your local LAN address (for example http://192.168.43.8/craft/foodcraft/) instead of a public domain.'
+        'error' => 'For security, FoodCraft server setup and database access only accept local network connections. Open FoodCraft using your local LAN address (for example http://192.168.1.8/craft/foodcraft/) instead of a public domain.'
     ]);
     exit;
 }
@@ -87,7 +87,7 @@ function fc_load_saved_config(): array {
                 'sourceFile' => 'foodcraft.config.php',
                 'sourcePath' => $phpCfgPath,
                 'dbEngine' => (string)($loaded['dbEngine'] ?? 'mysql'),
-                'host' => trim((string)($loaded['host'] ?? '192.168.43.8')),
+                'host' => trim((string)($loaded['host'] ?? 'localhost')),
                 'port' => (int)($loaded['port'] ?? 3307),
                 'database' => trim((string)($loaded['database'] ?? 'foodcraft')),
                 'user' => trim((string)($loaded['user'] ?? 'foodcraft')),
@@ -120,7 +120,7 @@ function fc_load_saved_config(): array {
                     'sourceFile' => '.env',
                     'sourcePath' => $envPath,
                     'dbEngine' => (string)($env['DB_ENGINE'] ?? 'mysql'),
-                    'host' => trim((string)($env['MYSQL_HOST'] ?? '192.168.43.8')),
+                    'host' => trim((string)($env['MYSQL_HOST'] ?? 'localhost')),
                     'port' => (int)($env['MYSQL_PORT'] ?? 3307),
                     'database' => trim((string)($env['MYSQL_DATABASE'] ?? 'foodcraft')),
                     'user' => trim((string)($env['MYSQL_USER'] ?? 'foodcraft')),
@@ -136,7 +136,7 @@ function fc_load_saved_config(): array {
         'sourceFile' => null,
         'sourcePath' => $phpCfgPath,
         'dbEngine' => 'mysql',
-        'host' => '192.168.43.8',
+        'host' => 'localhost',
         'port' => 3307,
         'database' => 'foodcraft',
         'user' => 'foodcraft',
@@ -655,7 +655,7 @@ if ($rawAction === 'recipes_list' || $rawAction === 'recipes_add' || $rawAction 
 // 4. TEST CONNECTION & INITIALIZE SCHEMA ACTIONS
 // ============================================================================
 $action = $rawAction === 'init_schema' ? 'init_schema' : 'test';
-$host = trim((string)($data['host'] ?? $savedCfg['host'] ?? '192.168.43.8'));
+$host = trim((string)($data['host'] ?? $savedCfg['host'] ?? 'localhost'));
 $port = (int)($data['port'] ?? $savedCfg['port'] ?? 3307);
 $database = trim((string)($data['database'] ?? $savedCfg['database'] ?? 'foodcraft'));
 $user = trim((string)($data['user'] ?? $savedCfg['user'] ?? 'foodcraft'));

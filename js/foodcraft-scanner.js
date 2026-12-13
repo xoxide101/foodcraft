@@ -45,10 +45,10 @@
     try {
       const raw = JSON.parse(localStorage.getItem(OLLAMA_KEY) || '{}');
       return {
-        url: raw.url || 'http://192.168.43.8:11434',
+        url: raw.url || 'http://localhost:11434',
         model: raw.model || 'gemma3:4b',
       };
-    } catch { return { url: 'http://192.168.43.8:11434', model: 'gemma3:4b' }; }
+    } catch { return { url: 'http://localhost:11434', model: 'gemma3:4b' }; }
   }
   function saveVisionCfg(cfg) {
     try { localStorage.setItem(OLLAMA_KEY, JSON.stringify(cfg)); } catch {}
@@ -238,10 +238,10 @@
 
       if (tab === 'photo') {
         const cfgRow = mk('div', 'fcsc-cfg');
-        const uIn = mk('input', 'fca-input'); uIn.value = cfg.url; uIn.placeholder = 'http://192.168.43.8:11434';
+        const uIn = mk('input', 'fca-input'); uIn.value = cfg.url; uIn.placeholder = 'http://localhost:11434';
         const mIn = mk('input', 'fca-input'); mIn.value = cfg.model; mIn.placeholder = 'gemma3:4b or qwen2.5vl';
         const saveCfgBtn = btn('Save LAN Vision', 'fca-btn-sm', () => {
-          cfg.url = uIn.value.trim() || 'http://192.168.43.8:11434';
+          cfg.url = uIn.value.trim() || 'http://localhost:11434';
           cfg.model = mIn.value.trim() || 'gemma3:4b';
           saveVisionCfg(cfg);
           if (A() && A().showToast) A().showToast('Saved local Ollama vision settings.');

@@ -1,6 +1,6 @@
 # =============================================================================
 # FoodCraft — Docker Compose (MySQL / MariaDB Server Mode — x86_64 / amd64)
-# Connects FoodCraft to your existing MySQL / MariaDB server at 192.168.43.8:3306
+# Connects FoodCraft to your existing MySQL / MariaDB server at 192.168.1.8:3306
 # (or uncomment the optional mariadb service below to spin up a dedicated container).
 #
 # Quick Start:
@@ -22,10 +22,10 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
-      APP_URL: "${APP_URL:-http://192.168.43.8:3000}"
+      APP_URL: "${APP_URL:-http://192.168.1.8:3000}"
       FOODCRAFT_DATA_DIR: "/app/data"
       DB_ENGINE: "mysql"
-      MYSQL_HOST: "${MYSQL_HOST:-192.168.43.8}"
+      MYSQL_HOST: "${MYSQL_HOST:-192.168.1.8}"
       MYSQL_PORT: "${MYSQL_PORT:-3307}"
       MYSQL_DATABASE: "${MYSQL_DATABASE:-foodcraft}"
       MYSQL_USER: "${MYSQL_USER:-foodcraft}"
@@ -41,7 +41,7 @@ services:
 
   # ---------------------------------------------------------------------------
   # OPTIONAL: Uncomment below if you want Docker to run a dedicated MariaDB 11
-  # container alongside FoodCraft instead of connecting to 192.168.43.8:3306.
+  # container alongside FoodCraft instead of connecting to 192.168.1.8:3306.
   # ---------------------------------------------------------------------------
   # mariadb:
   #   image: mariadb:11

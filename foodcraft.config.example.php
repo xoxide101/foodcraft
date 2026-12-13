@@ -17,7 +17,7 @@ if (basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) {
 
 return [
     'dbEngine' => 'mysql',
-    'host'     => '192.168.43.8',
+    'host'     => 'localhost',
     'port'     => 3307,           // QNAP MariaDB 10 default is 3307 (standard MySQL is 3306)
     'database' => 'foodcraft',
     'user'     => 'foodcraft',

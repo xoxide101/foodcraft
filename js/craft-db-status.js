@@ -155,7 +155,7 @@
       if (b.id === 'cdb-cancel') { editing = null; drawWin(); return; }
       if (b.id === 'cdb-save') {
         const v = {}; win.querySelectorAll('#cdb-form input').forEach((i) => { v[i.dataset.f] = i.value.trim(); });
-        if (!v.host) { alert('Give the address of the database server (like 192.168.43.41).'); return; }
+        if (!v.host) { alert('Give the address of the database server (like 192.168.1.41).'); return; }
         const body = Object.assign({ action: editing ? 'update' : 'add', id: editing || undefined, keepPassword: !!editing }, v);
         editing = null; await change(body); return;
       }

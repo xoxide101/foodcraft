@@ -14,8 +14,8 @@ With **zero configuration**, FoodCraft uses a local database automatically. Choo
 | --- | --- | --- | --- |
 | **1. Direct Browser (No Server, No Docker)** | Open `index.html` directly from a folder (`file://`) or plain static web server | Browser `IndexedDB` | **Lightweight Direct-Browser Vault**: search, add, view, delete recipes, import small CSV/JSON/JSONL files (up to 2,000 rows), export SQLite/MySQL `.sql`, and generate `.env` / `docker-compose.yml`. *Does not include multi-user login/sharing, Remix Studio, Ideas, Collections, Google Drive import, or SQLite/FTS5.* |
 | **2. Local Direct App (No Docker)** | Double-click `start-windows.bat` (Windows AMD x64) or run `./start-linux.sh` (Linux) | Built-in local **SQLite + FTS5** (`./data/foodcraft.db` or `D:\foodcraft`) | **Full FoodCraft Application**: Explorer, Remix Studio, Lifestyle Ideas, Collections, multi-user accounts & per-person sharing, Google Drive streaming, live MySQL/MariaDB tools, and fast SQLite/FTS5 for multi-million-row archives. |
-| **3. Always-On Server (Docker or Proxmox LXC)** | `docker compose up -d --build` (QNAP / Proxmox `linux/amd64`) or `install-proxmox-lxc.sh` | Persistent local **SQLite + FTS5** on host volume | **Same full FoodCraft Application** running 24/7 on your LAN host (e.g. `192.168.43.8:3000`) so multiple people and devices share one central archive. |
-| **4. MySQL / MariaDB Tools & Migration** | `deploy/mysql/create-database.sql`, `db/schema.mysql.sql`, or **Import & SQL → Server, Docker & MySQL** | External **MySQL 8 / MariaDB 10.6+** (`192.168.43.8:3306`) | Live connection testing, one-click 11-table `utf8mb4` + `FULLTEXT` schema initialization, and streaming MySQL/MariaDB-compatible `.sql` dump exports. *(Note: the running FoodCraft server stores active runtime tables in SQLite and provides live MySQL/MariaDB testing, schema setup, and `.sql` export/migration scripts.)* |
+| **3. Always-On Server (Docker or Proxmox LXC)** | `docker compose up -d --build` (QNAP / Proxmox `linux/amd64`) or `install-proxmox-lxc.sh` | Persistent local **SQLite + FTS5** on host volume | **Same full FoodCraft Application** running 24/7 on your LAN host (e.g. `192.168.1.8:3000`) so multiple people and devices share one central archive. |
+| **4. MySQL / MariaDB Tools & Migration** | `deploy/mysql/create-database.sql`, `db/schema.mysql.sql`, or **Import & SQL → Server, Docker & MySQL** | External **MySQL 8 / MariaDB 10.6+** (`192.168.1.8:3306`) | Live connection testing, one-click 11-table `utf8mb4` + `FULLTEXT` schema initialization, and streaming MySQL/MariaDB-compatible `.sql` dump exports. *(Note: the running FoodCraft server stores active runtime tables in SQLite and provides live MySQL/MariaDB testing, schema setup, and `.sql` export/migration scripts.)* |
 
 ---
 
@@ -45,7 +45,7 @@ chmod +x start-linux.sh
 
 ---
 
-## Option C — QNAP Container Station or Proxmox Docker (`x86_64` / `192.168.43.8`)
+## Option C — QNAP Container Station or Proxmox Docker (`x86_64` / `192.168.1.8`)
 
 ### Built-in SQLite + FTS5 (Fastest Single-Container Setup)
 ```bash
@@ -53,15 +53,15 @@ cp .env.example .env
 # Edit HOST_DATA_DIR in .env (e.g. /share/Container/foodcraft/data on QNAP or /opt/foodcraft/data on Proxmox)
 docker compose up -d --build
 ```
-Open `http://192.168.43.8:3000`.
+Open `http://192.168.1.8:3000`.
 
-### Docker + External MySQL / MariaDB Environment (`192.168.43.8`)
+### Docker + External MySQL / MariaDB Environment (`192.168.1.8`)
 ```bash
 docker compose -f deploy/docker-compose.mysql.yml up -d --build
 ```
 
 ### Exposing Behind an Existing Apache / Nginx WWW Server
-Do **not** point Apache/Nginx `DocumentRoot` directly at the raw FoodCraft source directory (which serves raw `.tsx` files). Instead, run FoodCraft on port `3000` (via Docker or `./start-linux.sh`) and reverse-proxy to `http://127.0.0.1:3000` using the ready-to-use snippets in **`deploy/www/reverse-proxy-192.168.43.8.conf`**.
+Do **not** point Apache/Nginx `DocumentRoot` directly at the raw FoodCraft source directory (which serves raw `.tsx` files). Instead, run FoodCraft on port `3000` (via Docker or `./start-linux.sh`) and reverse-proxy to `http://127.0.0.1:3000` using the ready-to-use snippets in **`deploy/www/reverse-proxy-example.conf`**.
 
 ---
 
@@ -75,12 +75,12 @@ Installs Node.js 22, builds FoodCraft, and enables `foodcraft.service` to start 
 
 ---
 
-## Option E — MySQL / MariaDB Setup (`192.168.43.8:3306`)
+## Option E — MySQL / MariaDB Setup (`192.168.1.8:3306`)
 
 1. Edit the placeholder password inside `deploy/mysql/create-database.sql` and run it on your MySQL/MariaDB server.
 2. Load `db/schema.mysql.sql` either via CLI:
    ```bash
-   mysql -h 192.168.43.8 -u foodcraft -p foodcraft < db/schema.mysql.sql
+   mysql -h 192.168.1.8 -u foodcraft -p foodcraft < db/schema.mysql.sql
    ```
    **or** directly inside the FoodCraft UI under **Import & SQL → Server, Docker & MySQL → Test Connection & Initialize Schema**.
 3. Click **Export MySQL / MariaDB .SQL** in the same panel to stream a MariaDB/MySQL-compatible `.sql` dump of your archive.
