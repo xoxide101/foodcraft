@@ -15,12 +15,7 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <!-- 100% local/offline: system font stack (no external Google Fonts network stall) -->
     <script>
       (function () {
         try {
@@ -393,7 +388,7 @@
             link.setAttribute('data-fc-app-css', '1');
             document.head.appendChild(link);
           }
-          return import('./foodcraft-app.js?v=20261206p').then(function (mod) {
+          return import('./foodcraft-app.js?v=20261213-fast3').then(function (mod) {
             if (!mod || typeof mod.mountFoodCraftApp !== 'function') {
               throw new Error('foodcraft-app.js loaded without mountFoodCraftApp export.');
             }
@@ -1599,27 +1594,46 @@
           if (window.location.protocol === 'file:') {
             setTimeout(function () { bootFallback('vault'); }, 50);
           } else {
-            setTimeout(function () {
-              if (!shouldBootFallback()) return;
-              postPhpApi({ action: 'status' })
-                .then(function (resp) {
-                  if (!shouldBootFallback()) return;
-                  if (resp.parsed && resp.parsed.ready) {
-                    launchFullFoodCraftApp().catch(function () {
+            // Launch immediately (no 800ms dead wait) and check ./api.php/api/auth/status first
+            // so BOTH public WAN visitors (e.g. www.isfx.net) and LAN visitors boot straight into
+            // the full FoodCraft app + login prompt (mysql-check.php is LAN-only and returns 403 on WAN).
+            if (!shouldBootFallback()) return;
+            fetch('./api.php/api/auth/status', { credentials: 'same-origin', cache: 'no-store' })
+              .then(function (res) {
+                if (!res.ok) throw new Error('api_not_ready');
+                return res.json();
+              })
+              .then(function (authJson) {
+                if (!shouldBootFallback()) return;
+                if (authJson && typeof authJson === 'object' && ('bootstrap' in authJson || 'user' in authJson)) {
+                  launchFullFoodCraftApp().catch(function () {
+                    bootFallback('vault');
+                  });
+                  return;
+                }
+                throw new Error('api_invalid');
+              })
+              .catch(function () {
+                if (!shouldBootFallback()) return;
+                postPhpApi({ action: 'status' })
+                  .then(function (resp) {
+                    if (!shouldBootFallback()) return;
+                    if (resp.parsed && resp.parsed.ready) {
+                      launchFullFoodCraftApp().catch(function () {
+                        bootFallback('server');
+                      });
+                      return;
+                    }
+                    if (resp.parsed && resp.parsed.ok && !resp.parsed.ready) {
                       bootFallback('server');
-                    });
-                    return;
-                  }
-                  if (resp.parsed && resp.parsed.ok && !resp.parsed.ready) {
-                    bootFallback('server');
-                    return;
-                  }
-                  bootFallback('vault');
-                })
-                .catch(function () {
-                  bootFallback('vault');
-                });
-            }, 800);
+                      return;
+                    }
+                    bootFallback('vault');
+                  })
+                  .catch(function () {
+                    bootFallback('vault');
+                  });
+              });
           }
         }
 
@@ -1640,7 +1654,7 @@
 <script src="js/foodcraft-diet.js?v=20261206e"></script>
 <script src="js/foodcraft-pantry.js?v=20261207b"></script>
 <script src="js/foodcraft-nutrition.js?v=20261208f"></script>
-<script src="js/foodcraft-modifier.js?v=20261208c"></script>
+<script src="js/foodcraft-modifier.js?v=20261208-okno"></script>
 <script src="js/foodcraft-cook.js?v=20261208d"></script>
 <script src="lib/bwip-js-min.js?v=20261208a"></script>
 <script src="js/craft-barcode.js?v=20261208a"></script>
@@ -1648,6 +1662,7 @@
 <script src="js/foodcraft-primary.js?v=20261208a"></script>
 <script src="js/foodcraft-scanner.js?v=20261208a"></script>
 <script src="js/craft-db-status.js?v=20261206a"></script>
+<script src="js/foodcraft-fastlist.js?v=20261213-fast3"></script>
 <script src="js/foodcraft-shell.js?v=20261208g"></script>
 </body>
 </html>

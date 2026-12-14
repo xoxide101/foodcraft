@@ -1881,6 +1881,9 @@ if ($route === '/api/recipes' && $method === 'GET') {
     $category = trim((string)($_GET['category'] ?? ''));
     $subcategory = trim((string)($_GET['subcategory'] ?? ''));
     $startsWith = strtoupper(trim((string)($_GET['startsWith'] ?? '')));
+    $prefix = trim((string)($_GET['prefix'] ?? ''));
+    $afterKey = isset($_GET['afterKey']) ? (string)$_GET['afterKey'] : null;
+    $afterId = isset($_GET['afterId']) ? (int)$_GET['afterId'] : 0;
     $sort = (string)($_GET['sort'] ?? 'title_asc');
     $maxMinutes = (int)($_GET['maxMinutes'] ?? 0);
     $collectionId = (int)($_GET['collectionId'] ?? 0);
@@ -1947,8 +1950,8 @@ if ($route === '/api/recipes' && $method === 'GET') {
             $words = array_values(array_filter(preg_split('/[^\p{L}\p{N}]+/u', $q), 'strlen'));
             $each = [];
             foreach ($words as $w) {
-                $each[] = '(r.title LIKE ? OR r.description LIKE ? OR r.cuisine LIKE ? OR r.ingredients_text LIKE ? OR r.lifestyle_tags_text LIKE ?)';
-                array_push($params, ...array_fill(0, 5, '%' . $w . '%'));
+                $each[] = '(r.title LIKE ? OR r.description LIKE ? OR r.cuisine LIKE ? OR r.category LIKE ? OR r.subcategory LIKE ? OR r.ingredients_text LIKE ? OR r.lifestyle_tags_text LIKE ?)';
+                array_push($params, ...array_fill(0, 7, '%' . $w . '%'));
             }
             $glued = str_replace(' ', '', fc_key_php($q));
             $alt = ($glued !== '' && fc_has_col($pdo, 'title_key')) ? "REPLACE(r.title_key, ' ', '') LIKE ?" : null;
@@ -2023,7 +2026,14 @@ if ($route === '/api/recipes' && $method === 'GET') {
         return ($letterCounts || !$visCount) ? $letterCounts : null;   // never keep "none" when there are some
     }) ?? [];
 
-    if ($fastCols && ($startsWith === '0-9' || preg_match('/^[A-Z]$/', $startsWith) === 1)) {
+    if ($prefix !== '' && $fastCols) {
+        $pk = fc_key_php($prefix);
+        if ($pk !== '') {
+            $clauses[] = 'r.title_key >= ? AND r.title_key < ?';
+            $params[] = $pk;
+            $params[] = $pk . "\xF4\x8F\xBF\xBF";
+        }
+    } elseif ($fastCols && ($startsWith === '0-9' || preg_match('/^[A-Z]$/', $startsWith) === 1)) {
         $clauses[] = 'r.first_letter = ?';
         $params[] = $startsWith === '0-9' ? '#' : $startsWith;
     } elseif ($startsWith === '0-9') {
@@ -2036,7 +2046,11 @@ if ($route === '/api/recipes' && $method === 'GET') {
     }
 
     $whereSql = implode(' AND ', $clauses);
-    if ($startsWith === '' ) {
+    if ($prefix !== '' && $fastCols) {
+        $cntStmt = $pdo->prepare("SELECT COUNT(*) AS c FROM {$T} r WHERE {$whereSql}");
+        $cntStmt->execute($params);
+        $total = (int)($cntStmt->fetch()['c'] ?? 0);
+    } elseif ($startsWith === '' ) {
         $total = array_sum($letterCounts) ?: $visCount;   // the same rows, already counted per letter
     } elseif (isset($letterCounts[$startsWith])) {
         $total = (int)$letterCounts[$startsWith];
@@ -2049,10 +2063,10 @@ if ($route === '/api/recipes' && $method === 'GET') {
         'title_asc' => $fastCols ? 'r.title_key ASC, r.id ASC' : 'r.title ASC, r.id DESC',
         'title_desc' => $fastCols ? 'r.title_key DESC, r.id DESC' : 'r.title DESC, r.id DESC',
         'category_asc' => $fastCols ? 'r.category ASC, r.subcategory ASC, r.title_key ASC' : 'r.category ASC, r.subcategory ASC, r.title ASC',
-        'time_asc' => '(r.prep_minutes + r.cook_minutes) ASC, r.title ASC',
+        'time_asc' => '(r.prep_minutes + r.cook_minutes) ASC, ' . ($fastCols ? 'r.title_key ASC' : 'r.title ASC'),
         'newest' => 'r.created_at DESC, r.id DESC',
     ];
-    $orderBy = $orderMap[$sort] ?? 'r.title ASC, r.id DESC';
+    $orderBy = $orderMap[$sort] ?? ($fastCols ? 'r.title_key ASC, r.id ASC' : 'r.title ASC, r.id DESC');
     $offset = ($page - 1) * $pageSize;
 
     // Retrieve, then view (two steps). 1) only the ids of this page: the recipes table alone, so MariaDB can walk an
@@ -2060,18 +2074,40 @@ if ($route === '/api/recipes' && $method === 'GET') {
     // (Asked in one step with the names, MariaDB's planner reads all 2.2M rows and sorts them: minutes on .8.)
     // Many visible (the owner) + title order: walk the title index. Few visible (a guest): the normal plan is the fast one.
     $titleSort = in_array($sort, ['title_asc', 'title_desc'], true);
+    $useSeek = $fastCols && $titleSort && $afterKey !== null && $afterId > 0;
+    $seekClauses = $clauses;
+    $seekParams = $params;
+    if ($useSeek) {
+        if ($sort === 'title_asc') {
+            $seekClauses[] = '(r.title_key > ? OR (r.title_key = ? AND r.id > ?))';
+        } else {
+            $seekClauses[] = '(r.title_key < ? OR (r.title_key = ? AND r.id < ?))';
+        }
+        $seekParams[] = $afterKey;
+        $seekParams[] = $afterKey;
+        $seekParams[] = $afterId;
+    }
+    $seekWhereSql = implode(' AND ', $seekClauses);
     $force = '';
     if ($narrow && $total > 5000) {   // the short list: the index that matches the view
         if ($titleSort && $startsWith === '' && $category === '' && $cuisine === '' && $sourceBatch === '') $force = 'rl_title';
         elseif ($titleSort && $startsWith !== '' && $category === '' && $cuisine === '' && $sourceBatch === '') $force = 'rl_letter';
         elseif ($sort === 'newest' && $category === '' && $cuisine === '' && $sourceBatch === '') $force = 'rl_newest';
     } elseif (!$narrow && $fastCols && $total > 5000 && $startsWith === '' && $titleSort) $force = 'idx_recipes_title_key';
-    $idStmt = $pdo->prepare("SET STATEMENT max_statement_time=20 FOR SELECT r.id FROM {$T} r" . ($force ? " FORCE INDEX ({$force})" : '') . "
-            WHERE {$whereSql}
+    $limitSql = $useSeek ? "LIMIT {$pageSize}" : "LIMIT {$pageSize} OFFSET {$offset}";
+    $selectCols = $fastCols ? 'r.id, r.title_key' : 'r.id';
+    $idStmt = $pdo->prepare("SET STATEMENT max_statement_time=20 FOR SELECT {$selectCols} FROM {$T} r" . ($force ? " FORCE INDEX ({$force})" : '') . "
+            WHERE {$seekWhereSql}
             ORDER BY {$orderBy}
-            LIMIT {$pageSize} OFFSET {$offset}");
-    $idStmt->execute($params);
-    $pageIds = array_map('intval', $idStmt->fetchAll(PDO::FETCH_COLUMN));
+            {$limitSql}");
+    $idStmt->execute($seekParams);
+    $idRows = $idStmt->fetchAll();
+    $pageIds = array_map(fn ($x) => (int)$x['id'], $idRows);
+    $nextCursor = null;
+    if ($fastCols && $titleSort && count($idRows) === $pageSize) {
+        $lastRow = $idRows[count($idRows) - 1];
+        $nextCursor = ['afterKey' => (string)$lastRow['title_key'], 'afterId' => (int)$lastRow['id']];
+    }
     $rows = [];
     if ($pageIds) {
         $in = implode(',', $pageIds);
@@ -2083,7 +2119,7 @@ if ($route === '/api/recipes' && $method === 'GET') {
     }
     $recipes = api_hydrate_recipes($pdo, $rows, $currentUser);
     // a short trace for the database light's Activity tab: where the page came from and what it found
-    $GLOBALS['fcTrace'] = "[{$T}" . ($force ? " {$force}" : '') . " p{$page} ids " . count($pageIds) . ' rows ' . count($rows) . " total {$total} vis {$visCount}" . ($currentUser ? ' ' . $currentUser['role'] : ' guest') . ']';
+    $GLOBALS['fcTrace'] = "[{$T}" . ($force ? " {$force}" : '') . ($useSeek ? ' seek' : '') . " p{$page} ids " . count($pageIds) . ' rows ' . count($rows) . " total {$total} vis {$visCount}" . ($currentUser ? ' ' . $currentUser['role'] : ' guest') . ']';
 
     api_json([
         'recipes' => $recipes,
@@ -2092,6 +2128,7 @@ if ($route === '/api/recipes' && $method === 'GET') {
         'pageSize' => $pageSize,
         'totalPages' => max(1, (int)ceil($total / $pageSize)),
         'letterCounts' => $letterCounts,
+        'nextCursor' => $nextCursor,
     ]);
 }
 

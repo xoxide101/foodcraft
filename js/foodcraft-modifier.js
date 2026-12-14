@@ -26,6 +26,8 @@
     { id: 'glutenfree', icon: '🌾', label: 'Gluten-Free', desc: 'Swap wheat flour, pasta, breadcrumbs & soy sauce' },
     { id: 'lowcarb', icon: '🥑', label: 'Low-Carb / Keto', desc: 'Swap sugar, white flour, rice & pasta' },
     { id: 'lowsodium', icon: '🧂', label: 'Low-Sodium', desc: 'Cut added salt, swap soy sauce & regular broth' },
+    { id: 'vegetarian', icon: '🥗', label: 'Vegetarian', desc: 'Meatless swaps for poultry, beef, pork, fish & meat broths (keeps dairy & eggs)' },
+    { id: 'pescatarian', icon: '🐟', label: 'Pescatarian', desc: 'No beef, pork, or poultry — keeps fish, seafood (haddock, tilapia, salmon, imitation crab), dairy & eggs' },
     { id: 'vegan', icon: '🌱', label: 'Vegan', desc: 'Plant-based swaps for dairy, eggs, honey & meats' },
     { id: 'lighter', icon: '🔥', label: 'Lighter / Lower Cal', desc: 'Trim heavy fats & oils while keeping moisture' },
   ];
@@ -87,6 +89,7 @@
       tags: 'Dairy-Free · Nut-Free · Soy-Free · Flavorless',
       dairy: false,
       vegan: false,
+      vegetarian: false,
       bakingAdd: ['½ cup unflavored collagen peptides (dissolves invisibly)'],
       savoryAdd: ['¼ cup unflavored collagen peptides (whisked into sauce/broth)'],
       tip: 'Collagen peptides dissolve completely with zero chalky texture or flavor change.',
@@ -117,12 +120,14 @@
       tags: 'Dairy-Free · Nut-Free · Savory Only',
       dairy: false,
       vegan: false,
+      vegetarian: false,
       bakingAdd: ['⅓ cup unflavored egg white protein (poultry skipped for baking)'],
       savoryAdd: ['6 oz extra lean chicken breast, ground turkey, or wild salmon'],
       tip: 'Increasing lean meat/fish by ~35% adds ~35g complete protein to the batch.',
     },
   ];
   const PROT_KEY = 'foodcraft-modifier-protein-v1';
+  const ALLOW_KEY = 'foodcraft-modifier-allow-v1';
 
   const COOKIE_DEMO = {
     id: 'demo-cookies',
@@ -178,6 +183,15 @@
       .fcm-new{font-weight:700;color:var(--fc-accent,#1f6f54)}
       .fcm-why{display:block;font-size:11px;color:var(--fc-muted,#666);margin-top:2px}
       .fcm-tips{margin:8px 0 0;padding-left:18px;font-size:12.5px;display:flex;flex-direction:column;gap:4px}
+      .fcm-ing-row{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:7px;margin-bottom:3px;font-size:12.5px;background:var(--fc-surface,#fff);border:1px solid var(--fc-edge,#e5e0d5)}
+      .fcm-ing-row.is-omitted{opacity:.55}
+      .fcm-ing-row.is-omitted .fcm-ing-txt{text-decoration:line-through}
+      .fcm-ing-row.is-swapped{border-color:var(--fc-accent,#1f6f54)}
+      .fcm-ing-txt{flex:1;min-width:0;line-height:1.3}
+      .fcm-mini{padding:2px 7px;border-radius:6px;border:1px solid var(--fc-edge,#ccc);background:var(--fc-subtle,#f3f0e8);color:var(--fc-ink,#1c1917);font:700 11px/1.2 inherit;cursor:pointer;white-space:nowrap}
+      .fcm-mini:hover{border-color:var(--fc-accent,#1f6f54)}
+      .fcm-mini.ok{background:#15803d;border-color:#15803d;color:#fff}
+      .fcm-mini.no{background:#b91c1c;border-color:#b91c1c;color:#fff}
     `;
     document.head.append(st);
   }
@@ -205,9 +219,10 @@
    * Coordinates stacked goals (e.g., Add Protein + Dairy-Free uses plant protein
    * & vegan butter instead of whey/Greek yogurt).
    */
-  function isProteinAllowed(src, { dairyFree, vegan }) {
+  function isProteinAllowed(src, { dairyFree, vegan, vegetarian }) {
     if (dairyFree && src.dairy) return false;
     if (vegan && !src.vegan) return false;
+    if (vegetarian && src.vegetarian === false) return false;
     if (window.FoodCraftPro && window.FoodCraftPro.loadAllergies) {
       const alg = window.FoodCraftPro.loadAllergies().allergens || [];
       if (alg.includes('dairy') && src.dairy) return false;
@@ -218,10 +233,21 @@
     return true;
   }
 
-  function modifyRecipe(recipe, goalIds = [], proteinSourceId = 'pea') {
+  function modifyRecipe(recipe, goalIds = [], proteinSourceId = 'pea', allowListText = '', overrides = null) {
+    const keepSet = (overrides && overrides.keep) || new Set();
+    const omitSet = (overrides && overrides.omit) || new Set();
+    const customMap = (overrides && overrides.custom) || new Map();
     const active = new Set(goalIds);
     const dairyFree = active.has('dairyfree') || active.has('vegan');
     const vegan = active.has('vegan');
+    const pescatarian = active.has('pescatarian') && !vegan;
+    const vegetarian = active.has('vegetarian') || vegan;
+    const noLandMeat = vegetarian || pescatarian;
+    const allowTerms = String(allowListText || '')
+      .split(/[,;\n]+/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const isAllowedException = (lineLow) => allowTerms.some((term) => lineLow.includes(term));
     const glutenFree = active.has('glutenfree');
     const lowCarb = active.has('lowcarb');
     const lowSodium = active.has('lowsodium');
@@ -230,8 +256,8 @@
     const baking = isBakingRecipe(recipe);
 
     let chosenProt = PROTEIN_SOURCES.find((p) => p.id === proteinSourceId) || PROTEIN_SOURCES[0];
-    if (!isProteinAllowed(chosenProt, { dairyFree, vegan })) {
-      chosenProt = PROTEIN_SOURCES.find((p) => isProteinAllowed(p, { dairyFree, vegan })) || PROTEIN_SOURCES[0];
+    if (!isProteinAllowed(chosenProt, { dairyFree, vegan, vegetarian: vegetarian && !pescatarian })) {
+      chosenProt = PROTEIN_SOURCES.find((p) => isProteinAllowed(p, { dairyFree, vegan, vegetarian: vegetarian && !pescatarian })) || PROTEIN_SOURCES[0];
     }
 
     const origIngs = (Array.isArray(recipe.ingredients) ? recipe.ingredients : []).map(ingText).filter(Boolean);
@@ -241,15 +267,36 @@
     const swaps = [];
     const stepRewrites = [];
     const chefTips = [];
+    const ingRows = [];
 
-    const recordSwap = (from, to, why, stepFrom, stepTo) => {
-      swaps.push({ from, to, why });
+    const recordSwap = (from, to, why, stepFrom, stepTo, idx) => {
+      swaps.push({ from, to, why, idx });
       if (stepFrom && stepTo) stepRewrites.push([stepFrom, stepTo]);
     };
 
-    for (const line of origIngs) {
+    for (let idx = 0; idx < origIngs.length; idx++) {
+      const line = origIngs[idx];
       let cur = line;
       const low = cur.toLowerCase();
+
+      if (omitSet.has(idx)) {
+        swaps.push({ from: line, to: '(Omitted)', why: 'Marked NO by you', idx });
+        ingRows.push({ idx, orig: line, final: line, status: 'omitted', why: 'Marked NO' });
+        continue;
+      }
+      if (customMap.has(idx)) {
+        const rep = customMap.get(idx);
+        swaps.push({ from: line, to: rep, why: 'Custom swap by you', idx });
+        newIngs.push(rep);
+        ingRows.push({ idx, orig: line, final: rep, status: 'custom', why: 'Custom swap' });
+        continue;
+      }
+      if (keepSet.has(idx) || isAllowedException(low)) {
+        newIngs.push(cur);
+        ingRows.push({ idx, orig: line, final: cur, status: keepSet.has(idx) ? 'kept' : 'ok', why: keepSet.has(idx) ? 'Kept OK by you' : '' });
+        continue;
+      }
+      const swapsBefore = swaps.length;
 
       // 1. Dairy-Free & Vegan dairy swaps
       if (dairyFree) {
@@ -286,7 +333,49 @@
         }
       }
 
-      // 2. Vegan non-dairy swaps (eggs, honey, meat)
+      // 2. Vegetarian / Pescatarian / Vegan meat, broth & seafood swaps
+      if (noLandMeat) {
+        const curLow = cur.toLowerCase();
+        const brothRx = pescatarian && !vegetarian
+          ? /\b(chicken|beef|bone|pork|turkey)\s+(broth|stock|bouillon)\b/i
+          : /\b(chicken|beef|bone|pork|turkey|seafood|fish)\s+(broth|stock|bouillon)\b/i;
+        if (brothRx.test(curLow)) {
+          const next = cur.replace(brothRx, 'vegetable $2');
+          recordSwap(cur, next, 'Rich meatless vegetable broth swap', /\b(chicken|beef|bone|pork|turkey)\s+(broth|stock)\b/gi, 'vegetable $2');
+          cur = next;
+        } else if (/\b((diced\s+|shredded\s+|cooked\s+|rotisserie\s+|boneless\s+|skinless\s+)*(chicken(\s+breast|\s+thighs?)?|turkey(\s+breast)?|ground\s+turkey))\b/.test(curLow) && !/broth|stock|bouillon/.test(curLow)) {
+          const next = cur.replace(/\b((diced\s+|shredded\s+|cooked\s+|rotisserie\s+|boneless\s+|skinless\s+)*(chicken(\s+breast|\s+thighs?)?|turkey(\s+breast)?|ground\s+turkey))\b/i, pescatarian ? 'fresh white fish (haddock/tilapia) or cubed tofu' : 'cubed extra-firm tofu or chickpeas');
+          recordSwap(cur, next, pescatarian ? 'Pescatarian poultry swap' : 'Hearty meatless protein swap', /\b(rotisserie\s+)?(chicken|turkey)\b/gi, pescatarian ? 'white fish/tofu' : 'tofu/chickpeas');
+          cur = next;
+        } else if (/\b(bacon|pancetta|prosciutto)\b/.test(curLow)) {
+          const next = cur.replace(/\b(bacon|pancetta|prosciutto)\b/i, 'smoked tempeh or crispy shiitake bacon');
+          recordSwap(cur, next, 'Smoky meatless crunch', /\b(bacon|pancetta|prosciutto)\b/gi, 'smoked tempeh');
+          cur = next;
+        } else if (/\b((ground\s+)?beef|steak|roast\s+beef|pork(\s+chops?|\s+loin|\s+shoulder)?|sausage|ham|lamb|veal)\b/.test(curLow) && !/broth|stock|bouillon/.test(curLow)) {
+          const next = cur.replace(/\b((ground\s+)?beef|steak|roast\s+beef|pork(\s+chops?|\s+loin|\s+shoulder)?|sausage|ham|lamb|veal)\b/i, 'cooked brown lentils, mushrooms, or plant-based ground');
+          recordSwap(cur, next, 'Savory meatless swap with rich umami', /\b(ground\s+)?(beef|pork|sausage|ham|lamb|steak)\b/gi, 'lentils/mushrooms');
+          cur = next;
+        } else if (vegetarian && !pescatarian && /\b(salmon|haddock|tilapia|pollock|imitation\s+crab|shrimp|prawns?|tuna|cod|halibut|crab|lobster|scallops?|anchov(y|ies)|fish)\b/.test(curLow) && !/fish sauce/.test(curLow)) {
+          const next = cur.replace(/\b(salmon|haddock|tilapia|pollock|imitation\s+crab|shrimp|prawns?|tuna|cod|halibut|crab|lobster|scallops?|anchov(y|ies)|fish)\b/i, 'marinated tofu, chickpeas, or hearts of palm');
+          recordSwap(cur, next, 'Vegetarian seafood alternative', /\b(salmon|haddock|tilapia|shrimp|tuna|fish)\b/gi, 'marinated tofu');
+          cur = next;
+        } else if (vegetarian && !pescatarian && /\b(worcestershire\s+sauce|fish\s+sauce)\b/.test(curLow)) {
+          const next = cur.replace(/\b(worcestershire\s+sauce|fish\s+sauce)\b/i, 'vegetarian Worcestershire or tamari');
+          recordSwap(cur, next, 'Umami seasoning without anchovies/fish', /\b(worcestershire\s+sauce|fish\s+sauce)\b/gi, 'vegetarian Worcestershire');
+          cur = next;
+        } else if (/\bgelatin\b/.test(curLow)) {
+          const next = cur.replace(/\bgelatin\b/i, 'agar-agar powder');
+          recordSwap(cur, next, 'Plant-based gelling agent', /\bgelatin\b/gi, 'agar-agar');
+          cur = next;
+        } else if (/\blard\b/.test(curLow)) {
+          const lardSwap = dairyFree ? 'vegan shortening or coconut oil' : 'unsalted butter or neutral oil';
+          const next = cur.replace(/\blard\b/i, lardSwap);
+          recordSwap(cur, next, 'Meatless fat swap', /\blard\b/gi, dairyFree ? 'vegan shortening' : 'butter');
+          cur = next;
+        }
+      }
+
+      // 2b. Vegan-only non-dairy swaps (eggs & honey)
       if (vegan) {
         if (/\b(large\s+)?eggs?\b/.test(cur.toLowerCase())) {
           const m = cur.match(/^(\d+)/);
@@ -297,10 +386,6 @@
         } else if (/\bhoney\b/.test(cur.toLowerCase())) {
           const next = cur.replace(/\bhoney\b/i, 'maple syrup');
           recordSwap(cur, next, 'Plant-based liquid sweetener', /\bhoney\b/gi, 'maple syrup');
-          cur = next;
-        } else if (/\b(ground turkey|chicken breast|chicken|ground beef|beef|pork|salmon)\b/.test(cur.toLowerCase())) {
-          const next = cur.replace(/\b(ground turkey|chicken breast|chicken|ground beef|beef|pork|salmon)\b/i, 'extra-firm tofu or tempeh');
-          recordSwap(cur, next, 'High-protein plant-based swap', /\b(turkey|chicken|beef|pork|salmon)\b/gi, 'tofu/tempeh');
           cur = next;
         }
       }
@@ -364,6 +449,9 @@
       }
 
       newIngs.push(cur);
+      const changed = swaps.length > swapsBefore;
+      if (changed) swaps[swaps.length - 1].idx = idx;
+      ingRows.push({ idx, orig: line, final: cur, status: changed ? 'swapped' : 'ok', why: changed ? swaps[swaps.length - 1].why : '' });
     }
 
     // 7. Intelligent "Add Protein" additions using the user's chosen Protein Source
@@ -403,13 +491,15 @@
       instructions: newSteps,
     });
 
-    return { modifiedRecipe, swaps, chefTips, goalLabels, chosenProt };
+    return { modifiedRecipe, swaps, chefTips, goalLabels, chosenProt, ingRows };
   }
 
   function openModifier(recipe, initialGoals = ['protein', 'dairyfree']) {
     let baseRecipe = recipe || (A() && A().state && (A().state.selectedRecipe || (A().state.recipes || [])[0])) || COOKIE_DEMO;
     const selectedGoals = new Set(initialGoals);
     let proteinSourceId = (function () { try { return localStorage.getItem(PROT_KEY) || 'pea'; } catch { return 'pea'; } })();
+    let allowListText = (function () { try { return localStorage.getItem(ALLOW_KEY) || ''; } catch { return ''; } })();
+    const overrides = { keep: new Set(), omit: new Set(), custom: new Map() };
 
     const back = mk('div', 'fcc-backdrop');
     const win = mk('div', 'fcc-win');
@@ -428,10 +518,12 @@
 
     function draw() {
       win.textContent = '';
-      const { modifiedRecipe, swaps, chefTips, chosenProt } = modifyRecipe(baseRecipe, [...selectedGoals], proteinSourceId);
+      const { modifiedRecipe, swaps, chefTips, chosenProt, ingRows } = modifyRecipe(baseRecipe, [...selectedGoals], proteinSourceId, allowListText, overrides);
       proteinSourceId = chosenProt.id;
       const dairyFree = selectedGoals.has('dairyfree') || selectedGoals.has('vegan');
       const vegan = selectedGoals.has('vegan');
+      const pescatarian = selectedGoals.has('pescatarian') && !vegan;
+      const vegetarian = (selectedGoals.has('vegetarian') || vegan) && !pescatarian;
       const N = window.FoodCraftNutrition;
       const beforeNut = N ? N.analyzeRecipe(baseRecipe, 1).perServing : null;
       const afterNut = N ? N.analyzeRecipe(modifiedRecipe, 1).perServing : null;
@@ -444,7 +536,13 @@
       );
       const headBtns = mk('div', 'fcc-scale-bar');
       if (baseRecipe.id !== COOKIE_DEMO.id) {
-        headBtns.append(btn('🍪 Try on Cookies', 'fca-btn-sm', () => { baseRecipe = COOKIE_DEMO; draw(); }));
+        headBtns.append(btn('🍪 Try on Cookies', 'fca-btn-sm', () => {
+          baseRecipe = COOKIE_DEMO;
+          overrides.keep.clear();
+          overrides.omit.clear();
+          overrides.custom.clear();
+          draw();
+        }));
       }
       headBtns.append(btn('✕ Close', '', close));
       head.append(titleBox, headBtns);
@@ -469,11 +567,11 @@
         protBar = mk('div', 'fcm-prot-bar');
         protBar.append(mk('span', 'fcp-note', 'Protein type:'));
         PROTEIN_SOURCES.forEach((src) => {
-          const allowed = isProteinAllowed(src, { dairyFree, vegan });
+          const allowed = isProteinAllowed(src, { dairyFree, vegan, vegetarian });
           const pBtn = mk('button', 'fcm-prot-pill' + (chosenProt.id === src.id ? ' active' : ''), src.label);
           pBtn.type = 'button';
           pBtn.disabled = !allowed;
-          pBtn.title = allowed ? src.tags : `${src.label} — excluded by ${vegan ? 'Vegan' : 'Dairy-Free'}`;
+          pBtn.title = allowed ? src.tags : `${src.label} — excluded by ${vegan ? 'Vegan' : vegetarian && src.vegetarian === false ? 'Vegetarian' : 'Dairy-Free'}`;
           pBtn.onclick = () => {
             proteinSourceId = src.id;
             try { localStorage.setItem(PROT_KEY, src.id); } catch {}
@@ -482,6 +580,26 @@
           protBar.append(pBtn);
         });
       }
+
+      // Personal exceptions bar (e.g., "haddock, tilapia, salmon, imitation crab")
+      const allowBar = mk('div', 'fcm-prot-bar');
+      allowBar.append(mk('span', 'fcp-note', 'Allow exceptions (keep as-is):'));
+      const allowInput = mk('input');
+      allowInput.type = 'text';
+      allowInput.value = allowListText;
+      allowInput.placeholder = 'e.g. haddock, tilapia, salmon, imitation crab';
+      allowInput.style.cssText = 'flex:1;min-width:220px;padding:4px 9px;border-radius:7px;border:1px solid var(--fc-edge,#ccc);background:var(--fc-surface,#fff);color:var(--fc-ink,#1c1917);font:12px inherit';
+      allowInput.onchange = () => {
+        allowListText = allowInput.value.trim();
+        try { localStorage.setItem(ALLOW_KEY, allowListText); } catch {}
+        draw();
+      };
+      const applyAllow = btn('Apply', 'fca-btn-sm', () => {
+        allowListText = allowInput.value.trim();
+        try { localStorage.setItem(ALLOW_KEY, allowListText); } catch {}
+        draw();
+      });
+      allowBar.append(allowInput, applyAllow);
 
       // Live Before -> After FDA Macro Diff
       const diffBar = mk('div', 'fcm-diff-bar');
@@ -529,9 +647,67 @@
       }
 
       const rightBox = mk('div', 'fcm-box');
-      rightBox.append(mk('strong', null, `Modified Recipe (${modifiedRecipe.ingredients.length} ingredients · ${modifiedRecipe.servings || 4} servings)`));
+      rightBox.append(
+        mk('strong', null, `Ingredients Checklist (${modifiedRecipe.ingredients.length} active · ${modifiedRecipe.servings || 4} servings)`),
+        mk('div', 'fcp-note', 'Click ✓ OK to keep an ingredient, ✕ NO to omit it, or ✎ to type a custom swap.'),
+      );
       const ingUl = mk('ul', 'fcc-ing-list');
-      modifiedRecipe.ingredients.forEach((line) => ingUl.append(mk('li', null, '• ' + line)));
+      ingUl.style.marginTop = '8px';
+      ingRows.forEach((row) => {
+        const li = mk('li', 'fcm-ing-row' + (row.status === 'omitted' ? ' is-omitted' : row.status === 'swapped' || row.status === 'custom' ? ' is-swapped' : ''));
+        const txt = mk('span', 'fcm-ing-txt');
+        if (row.status === 'swapped' || row.status === 'custom') {
+          txt.append(mk('span', 'fcm-old', row.orig), mk('span', 'fcm-new', '→ ' + row.final));
+        } else {
+          txt.textContent = row.final;
+        }
+        const okBtn = mk('button', 'fcm-mini' + (row.status === 'ok' || row.status === 'kept' ? ' ok' : ''), row.status === 'swapped' ? '✓ Keep' : '✓ OK');
+        okBtn.type = 'button';
+        okBtn.title = row.status === 'swapped' ? 'Override goal and keep original ingredient' : 'Keep this ingredient';
+        okBtn.onclick = () => {
+          overrides.omit.delete(row.idx);
+          overrides.custom.delete(row.idx);
+          if (row.status === 'swapped') overrides.keep.add(row.idx);
+          else if (row.status === 'kept') overrides.keep.delete(row.idx);
+          draw();
+        };
+        const noBtn = mk('button', 'fcm-mini' + (row.status === 'omitted' ? ' no' : ''), '✕ NO');
+        noBtn.type = 'button';
+        noBtn.title = row.status === 'omitted' ? 'Restore ingredient' : 'Remove / omit this ingredient';
+        noBtn.onclick = () => {
+          if (overrides.omit.has(row.idx)) {
+            overrides.omit.delete(row.idx);
+          } else {
+            overrides.keep.delete(row.idx);
+            overrides.custom.delete(row.idx);
+            overrides.omit.add(row.idx);
+          }
+          draw();
+        };
+        const swapBtn = mk('button', 'fcm-mini', '✎');
+        swapBtn.type = 'button';
+        swapBtn.title = 'Enter a custom swap for this ingredient';
+        swapBtn.onclick = () => {
+          const val = window.prompt(`Swap "${row.orig}" with (leave blank to reset):`, row.status === 'custom' ? row.final : row.final);
+          if (val == null) return;
+          overrides.omit.delete(row.idx);
+          overrides.keep.delete(row.idx);
+          if (val.trim()) overrides.custom.set(row.idx, val.trim());
+          else overrides.custom.delete(row.idx);
+          draw();
+        };
+        li.append(txt, okBtn, noBtn, swapBtn);
+        ingUl.append(li);
+      });
+      // Also show any added protein lines at the bottom
+      const addedCount = modifiedRecipe.ingredients.length - ingRows.filter((r) => r.status !== 'omitted').length;
+      if (addedCount > 0) {
+        modifiedRecipe.ingredients.slice(modifiedRecipe.ingredients.length - addedCount).forEach((extra) => {
+          const li = mk('li', 'fcm-ing-row is-swapped');
+          li.append(mk('span', 'fcm-ing-txt fcm-new', '+ ' + extra));
+          ingUl.append(li);
+        });
+      }
       rightBox.append(ingUl);
 
       cols.append(leftBox, rightBox);
@@ -567,7 +743,7 @@
         btn('Close', '', close),
       );
 
-      win.append(head, goalBar, ...(protBar ? [protBar] : []), diffBar, cols, foot);
+      win.append(head, goalBar, ...(protBar ? [protBar] : []), allowBar, diffBar, cols, foot);
     }
 
     draw();

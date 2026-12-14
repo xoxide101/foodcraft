@@ -1,8 +1,28 @@
 # FoodCraft
 
-**FoodCraft** is an open-source (MIT), local-first, multi-user recipe archive and lifestyle remixing studio built to run **anywhere on your own hardware** — from a zero-setup local browser vault up to a 24/7 QNAP / Proxmox LAN server.
+**FoodCraft** is an open-source (MIT), 100% local/offline, multi-user recipe archive, pantry scanner, nutrition studio, and shareable cookbook builder designed to run **anywhere on your own hardware** — from a zero-setup local browser vault up to a 2.2M+ recipe MariaDB/PHP LAN & WAN server with zero cloud APIs or subscriptions.
 
 Maintained for [github.com/xoxide101](https://github.com/xoxide101).
+
+---
+
+## Key Features (v2.3)
+
+- **⚡ Fast-Load & 2.2M-Recipe List Engine (`api.php`, `foodcraft-app.js`, `js/foodcraft-fastlist.js`):**
+  - **Keyset (Seek) Cursor Pagination** (`afterKey` / `afterId`) + **Indexed Prefix Jump** (`?prefix=...` on `title_key`) for sub-50ms browsing across 2.2M+ recipes.
+  - **Instant `< 30 ms` First Paint** (stale-while-revalidate boot cache), **40-page LRU cache**, background **`page + 1` prefetch**, and zero-delay LAN/WAN boot (`./api.php/api/auth/status`).
+  - **FastList Power Bar:** `24 / 48 / 100` per-page switcher, Jump-to-Page, live speed badge, **★ Pinned Favorites Shelf** (0ms local instant open), **☑ Multi-Select Bulk Actions** (Shopping List, Meal Plan, Cookbook, Pin), **Active Filter Chips**, and 1-click **Holiday & Context Search Presets** (`🎄 Holiday`, `🦃 Thanksgiving`, `🍪 Baking`, `🍲 Soup`, `⚡ <30m`, `🥗 Vegetarian`).
+- **📖 Shareable Gift & Holiday Cookbook Studio (`📖 Send Cookbook`):**
+  - Package selected, pinned, or holiday-searched recipes with a custom Cover Page, Recipient, Gift Note, 4 visual themes (including *Holiday Crimson & Pine* and *Autumn Harvest*), Table of Contents, **Combined Master Shopping List**, and FDA Nutrition summary.
+  - Export as a **single self-contained offline `.html` Cookbook** (email/text to anyone — works on any phone or PC with search & persistent ingredient checkboxes), **Print / Save PDF**, or **Copy Email/Text Pack**.
+- **🧬 Smart Recipe Modifier (`js/foodcraft-modifier.js`):**
+  - Stackable dietary goals: **Add Protein** (9 allergy-safe protein sources), **Dairy-Free**, **Gluten-Free**, **Low-Carb / Keto**, **Low-Sodium**, **🥗 Vegetarian**, **🐟 Pescatarian**, **🌱 Vegan**, and **Lighter / Lower Cal**.
+  - Per-ingredient **`✓ OK` / `✕ NO` / `✎ Custom Swap`** interactive checklist + saved **Allow Exceptions** bar + live **Before → After FDA Nutrition diff**.
+- **📊 Offline USDA / FDA Nutrition Engine (`js/foodcraft-nutrition.js`):** Built-in 90+ USDA food table, CSV/JSON importer, and real `% DV` FDA Nutrition Facts labels.
+- **🍳 Hands-Free Cook Mode & Meal Planner (`js/foodcraft-cook.js`):** Servings scaler (`½×–4×`), US/Metric toggle, clickable auto-detected timers, inline editor, and Weekly Meal Plan.
+- **📷 Continuous Pantry & Barcode Scanner (`scan.html`, `js/foodcraft-scanner.js`):** Built for handheld USB/Bluetooth HID barcode scanners (auto-CR/Enter focus lock + Web Audio beep) or phone cameras (`BarcodeDetector`), personal local UPC cache, fridge expiry tracker, grocery receipt parser, and MoneyCraft bridge.
+- **🖨 150–2400 DPI Print, Share & Export Studio (`js/foodcraft-pro.js`):** Export recipes and Front+Back 3×5 index cards with scannable **CraftBarcode QR codes** as Lossless PNG (real `pHYs` DPI metadata), JPG/WebP, PDF, or Recipe JSON.
+- **🖥️ Office-Style Ribbon & Navigation (`js/foodcraft-shell.js`):** Compact 1+3 stacked ribbon (`Home`, `Cook`, `Manage`), 4-column Main Menu, Quick Access Toolbar, and `Alt+…` shortcuts.
 
 ---
 

@@ -436,8 +436,11 @@ export function mountFoodCraftApp(rootEl, options = {}) {
     recipes: [],
     total: 0,
     page: 1,
+    pageSize: (function () { try { const n = Number(localStorage.getItem('foodcraft.pageSize')); return [24, 48, 100].includes(n) ? n : 24; } catch (e) { return 24; } })(),
     totalPages: 1,
     letterCounts: {},
+    lastLoadMs: 0,
+    lastLoadCached: false,
     viewMode: 'cards',
     cardStyle: (function () { try { return localStorage.getItem('foodcraft.cardStyle') || 'classic'; } catch (e) { return 'classic'; } })(),   // classic | simple | plain
     recordInfo: (function () { try { return localStorage.getItem('foodcraft.recordInfo') === '1'; } catch (e) { return false; } })(),   // the debug strip under each card
@@ -451,6 +454,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
       cuisine: '',
       category: '',
       startsWith: '',
+      prefix: '',
       sort: 'title_asc',
       maxMinutes: '',
       scope: 'all',
@@ -724,11 +728,15 @@ export function mountFoodCraftApp(rootEl, options = {}) {
     }
   }
 
-  async function loadRecipes(resetPage = false) {
-    if (resetPage) state.page = 1;
+  const FASTBOOT_KEY = 'foodcraft-fastboot-v1';
+  const recipePageCache = new Map(); // queryKey -> { data, ts }
+  const recipeCursors = new Map();   // baseKey|page -> { afterKey, afterId }
+  let recipeLoadSeq = 0;
+
+  function buildRecipeQuery(pageNum, opts = {}) {
     const qs = new URLSearchParams();
-    qs.set('page', String(state.page));
-    qs.set('pageSize', '24');
+    qs.set('page', String(pageNum));
+    qs.set('pageSize', String(state.pageSize || 24));
     const f = state.filters;
     if (f.q.trim()) qs.set('q', f.q.trim());
     if (f.include.trim()) qs.set('include', f.include.trim());
@@ -736,19 +744,44 @@ export function mountFoodCraftApp(rootEl, options = {}) {
     if (f.lifestyle) qs.set('lifestyle', f.lifestyle);
     if (f.cuisine) qs.set('cuisine', f.cuisine);
     if (f.category) qs.set('category', f.category);
-    if (f.startsWith && f.startsWith !== 'ALL') qs.set('startsWith', f.startsWith);
+    if (f.prefix && f.prefix.trim()) qs.set('prefix', f.prefix.trim());
+    else if (f.startsWith && f.startsWith !== 'ALL') qs.set('startsWith', f.startsWith);
     if (f.sort) qs.set('sort', f.sort);
     if (f.maxMinutes) qs.set('maxMinutes', f.maxMinutes);
     if (f.scope) qs.set('scope', f.scope);
     if (f.collectionId) qs.set('collectionId', f.collectionId);
     if (f.sourceBatch) qs.set('sourceBatch', f.sourceBatch);
+    const cacheKey = qs.toString();
+    const baseKey = cacheKey.replace(/(^|&)page=\d+/, '');
+    if (!opts.noSeek && pageNum > 1) {
+      const prevCur = recipeCursors.get(baseKey + '|' + (pageNum - 1));
+      if (prevCur && prevCur.afterKey && prevCur.afterId) {
+        qs.set('afterKey', prevCur.afterKey);
+        qs.set('afterId', String(prevCur.afterId));
+      }
+    }
+    return { qs, cacheKey, baseKey };
+  }
 
-    const data = await apiRequest('/api/recipes?' + qs.toString());
+  function cachePutPage(cacheKey, baseKey, pageNum, data) {
+    if (recipePageCache.size >= 40) {
+      const firstKey = recipePageCache.keys().next().value;
+      if (firstKey) recipePageCache.delete(firstKey);
+    }
+    recipePageCache.set(cacheKey, { data, ts: Date.now() });
+    if (data && data.nextCursor && data.nextCursor.afterKey) {
+      recipeCursors.set(baseKey + '|' + pageNum, data.nextCursor);
+    }
+  }
+
+  function applyRecipePageData(data, elapsedMs, fromCache) {
     state.recipes = data.recipes || [];
     state.total = data.total || 0;
     state.page = data.page || 1;
     state.totalPages = data.totalPages || 1;
     state.letterCounts = data.letterCounts || {};
+    state.lastLoadMs = Math.round(elapsedMs);
+    state.lastLoadCached = Boolean(fromCache);
     if (!state.remixSourceId && state.recipes.length > 0) {
       state.remixSourceId = String(state.recipes[0].id);
     }
@@ -759,6 +792,46 @@ export function mountFoodCraftApp(rootEl, options = {}) {
       const updated = state.recipes.find((r) => r.id === state.selectedRecipe.id);
       if (updated) state.selectedRecipe = updated;
     }
+  }
+
+  function prefetchNextPage(pageNum, totalPages) {
+    if (pageNum >= totalPages) return;
+    const nextP = pageNum + 1;
+    const { qs, cacheKey, baseKey } = buildRecipeQuery(nextP);
+    const hit = recipePageCache.get(cacheKey);
+    if (hit && Date.now() - hit.ts < 120000) return;
+    apiRequest('/api/recipes?' + qs.toString())
+      .then((d) => { if (d && Array.isArray(d.recipes)) cachePutPage(cacheKey, baseKey, nextP, d); })
+      .catch(() => {});
+  }
+
+  async function loadRecipes(resetPage = false, opts = {}) {
+    if (resetPage) state.page = 1;
+    const seq = ++recipeLoadSeq;
+    const t0 = performance.now();
+    const { qs, cacheKey, baseKey } = buildRecipeQuery(state.page);
+    const hit = !opts.force ? recipePageCache.get(cacheKey) : null;
+    if (hit && Date.now() - hit.ts < 120000) {
+      applyRecipePageData(hit.data, performance.now() - t0, true);
+      prefetchNextPage(state.page, state.totalPages);
+      return;
+    }
+    const data = await apiRequest('/api/recipes?' + qs.toString());
+    if (seq !== recipeLoadSeq) return; // newer search/page superseded this request
+    cachePutPage(cacheKey, baseKey, state.page, data);
+    applyRecipePageData(data, performance.now() - t0, false);
+    // Save default page-1 snapshot for <30ms instant first paint next visit
+    const f = state.filters;
+    if (state.page === 1 && !f.q && !f.include && !f.exclude && !f.lifestyle && !f.cuisine && !f.category && !f.startsWith && !f.prefix && !f.collectionId && !f.sourceBatch) {
+      try {
+        localStorage.setItem(FASTBOOT_KEY, JSON.stringify({
+          ts: Date.now(),
+          pageSize: state.pageSize,
+          data: { recipes: state.recipes.slice(0, 24), total: state.total, page: 1, totalPages: state.totalPages, letterCounts: state.letterCounts, nextCursor: data.nextCursor || null },
+        }));
+      } catch {}
+    }
+    prefetchNextPage(state.page, state.totalPages);
   }
 
   async function loadCollections() {
@@ -945,10 +1018,11 @@ export function mountFoodCraftApp(rootEl, options = {}) {
   }
 
   async function refreshAll() {
-    await loadAuthAndConfig();
-    render();   // who you are and your settings first (quick): the ribbon, Manage and your name show before the recipes arrive
-    loadCardTemplates();   // the owner's card templates (quietly; the built-in ones work without)
-    await Promise.all([loadRecipes(false), loadCollections()]);
+    // Fire auth/config and page-1 recipes in parallel so the recipe list arrives immediately
+    const authP = loadAuthAndConfig().then(() => { render(); });
+    const recP = loadRecipes(false, { force: true }).then(() => { state.loading = false; render(); }).catch(() => {});
+    loadCardTemplates();
+    await Promise.all([authP, recP, loadCollections()]);
     if (state.user && !bgPollTimer) {
       pollServerBgJob();
     }
@@ -1753,6 +1827,11 @@ export function mountFoodCraftApp(rootEl, options = {}) {
         value: f.q,
         onInput: (e) => {
           f.q = e.target.value;
+          // Searching should always search ALL recipes, never stay silently stuck on an A-Z letter or prefix
+          if (f.q.trim()) {
+            f.startsWith = '';
+            f.prefix = '';
+          }
           if (searchDebounce) clearTimeout(searchDebounce);
           searchDebounce = setTimeout(() => { loadRecipes(true).then(render); }, 240);
         },
@@ -1863,7 +1942,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
             className: 'fca-btn',
             text: 'Reset',
             onClick: () => {
-              state.filters = { q: '', include: '', exclude: '', lifestyle: '', cuisine: '', category: '', startsWith: '', sort: 'title_asc', maxMinutes: '', scope: 'all', collectionId: '', sourceBatch: '' };
+              state.filters = { q: '', include: '', exclude: '', lifestyle: '', cuisine: '', category: '', startsWith: '', prefix: '', sort: 'title_asc', maxMinutes: '', scope: 'all', collectionId: '', sourceBatch: '' };
               loadRecipes(true).then(render);
             },
           }),
@@ -1882,6 +1961,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
         text: isAll ? 'All' : ltr,
         onClick: () => {
           f.startsWith = isAll ? '' : ltr;
+          f.prefix = '';
           loadRecipes(true).then(render);
         },
       });
@@ -1892,7 +1972,7 @@ export function mountFoodCraftApp(rootEl, options = {}) {
         el('h2', { text: 'No matching recipes found' }),
         el('p', { className: 'fca-muted', text: 'Clear your filters, claim your Owner account to view private recipes, or open Import & SQL to test-import records into MariaDB.' }),
         el('div', { className: 'fca-row', style: 'justify-content:center;margin-top:14px;' }, [
-          el('button', { type: 'button', className: 'fca-btn', text: 'Clear Filters', onClick: () => { state.filters.q = ''; state.filters.startsWith = ''; loadRecipes(true).then(render); } }),
+          el('button', { type: 'button', className: 'fca-btn', text: 'Clear Filters', onClick: () => { state.filters.q = ''; state.filters.startsWith = ''; state.filters.prefix = ''; state.filters.category = ''; state.filters.cuisine = ''; state.filters.lifestyle = ''; state.filters.maxMinutes = ''; loadRecipes(true).then(render); } }),
           el('button', { type: 'button', className: 'fca-btn fca-btn-primary', text: 'Open Import & Record Testing', onClick: () => { state.activeTab = 'storage'; render(); } }),
         ]),
       ]));
@@ -6515,10 +6595,28 @@ const flippedCards = new Set();   // cards turned over stay turned over while yo
   window.FoodCraftApp = {
     state, render, goTab, toggleTheme, showToast, refreshAll, loadRecipes, loadDbStats,
     openAuthModal, signOut, api: apiRequest,
+    clearRecipeCache: () => { recipePageCache.clear(); recipeCursors.clear(); },
+    setPageSize: (n) => {
+      const sz = [24, 48, 100].includes(Number(n)) ? Number(n) : 24;
+      state.pageSize = sz;
+      try { localStorage.setItem('foodcraft.pageSize', String(sz)); } catch {}
+      recipePageCache.clear();
+      recipeCursors.clear();
+      return loadRecipes(true).then(render);
+    },
     addRecipe: () => { state.addRecipeModal = true; render(); },
     setView: (m) => { state.viewMode = m; render(); },
   };
   try { window.dispatchEvent(new CustomEvent('foodcraft-ready')); } catch {}
+
+  // Instant first paint from cached page-1 snapshot (<30ms) while fresh data loads in background
+  try {
+    const snap = JSON.parse(localStorage.getItem(FASTBOOT_KEY) || 'null');
+    if (snap && snap.data && Array.isArray(snap.data.recipes) && snap.data.recipes.length > 0 && Date.now() - (snap.ts || 0) < 86400000 * 7) {
+      applyRecipePageData(snap.data, 0, true);
+      state.loading = false;
+    }
+  } catch {}
 
   render();
   detectWebGpu().then((info) => { state.webGpuInfo = info; render(); });
