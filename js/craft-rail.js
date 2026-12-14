@@ -91,5 +91,15 @@ html.craft-railed :is(#start.start,#lc-start.lc-start){left:var(--craft-rail,0px
   }
   const go = () => { paint(); learn(); window.addEventListener('craft-account', learn); };
   if (document.body) go(); else document.addEventListener('DOMContentLoaded', go);
+  // 👣 one page view for the site's visitor counts (NetCraft › Visitors): only on the Craft web site, once per page,
+  //    no cookie, and not when the browser asks not to be tracked. It never gets in the way of the app.
+  (function count() {
+    try {
+      if (!/^https?:/.test(location.protocol) || ON_PAGES || navigator.doNotTrack === '1' || navigator.globalPrivacyControl) return;
+      const h = location.href, i = h.toLowerCase().indexOf('/craft/'); if (i < 0) return;
+      const url = h.slice(0, i + 7) + 'pluginscraft/server/visit.php', body = JSON.stringify({ a: me || 'craft', p: location.pathname, r: document.referrer });
+      if (!(navigator.sendBeacon && navigator.sendBeacon(url, body))) fetch(url, { method: 'POST', body, keepalive: true }).catch(() => {});
+    } catch (e) { /* counting is never worth an error */ }
+  })();
   window.CraftRail = { UNIFIED, ARTCRAFT, OTHER, fold: setFold, wide: setWide, refresh: learn };
 })();
